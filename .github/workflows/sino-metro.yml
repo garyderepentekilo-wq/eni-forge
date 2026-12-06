@@ -1,0 +1,88 @@
+name: sino-metro
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        required: true
+      linha:
+        required: true
+      estacao:
+        required: true
+
+jobs:
+  metro:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q playwright && python3 -m playwright install chromium
+      - name: previsao de metro via Moovit SSR
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT: ${{ github.event.inputs.chat_id }}
+          LINHA: ${{ github.event.inputs.linha }}
+          ESTACAO: ${{ github.event.inputs.estacao }}
+        run: |
+          python3 - <<'PYEOF'
+import os, re, requests as req
+from playwright.sync_api import sync_playwright
+
+CID = "osBCN4wc4OvgwQnMtBWcLg"
+MAPA = {"1":"Azul","2":"Verde","3":"Vermelha","4":"Amarela","5":"Lilás","15":"Prata"}
+IDS  = {"1":2904093,"2":2904092,"3":2904095,"4":2904094,"5":2904091,"15":2904090}
+
+INIT = "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});Object.defineProperty(navigator,'plugins',{get:()=>[1,2,3,4]});"
+CLIQUE_EST = '(nome)=>{\n  const sp=[...document.querySelectorAll(\'span\')].find(s=> s.textContent.trim()=== nome);\n  if(!sp) return false;\n  const pai = sp.closest(\'a,button,li,[role=button],[class*=stop],[class*=Station]\');\n  if(pai){ pai.click(); return true; }\n  sp.click(); return true;\n}'
+
+linha_in = os.environ["LINHA"].strip().lower().replace("linha","").lstrip("0")
+nome_linha = MAPA.get(linha_in)
+line_id = IDS.get(linha_in)
+estacao = os.environ["ESTACAO"].strip()
+chat = os.environ["CHAT"]
+tok = os.environ["TG_TOKEN"]
+
+def manda(txt):
+    req.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+             json={"chat_id": chat, "text": txt[:4000]}, timeout=20)
+
+if nome_linha is None or line_id is None:
+    manda("uso: /metro <linha> <estacao>\nex: /metro 2 Jardim Planalto | /metro 1 Sé\nlinhas: 1-Azul, 2-Verde, 3-Vermelha, 4-Amarela, 5-Lilás, 15-Prata")
+    raise SystemExit
+
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(headless=True, args=["--no-sandbox","--disable-blink-features=AutomationControlled","--headless=new"])
+        ctx = b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+        ctx.add_init_script(INIT)
+        pg = ctx.new_page()
+        url_linha = f"https://moovitapp.com/tripplan/sao_paulo-242/lines/x/{line_id}/1/pt-br?customerId={CID}"
+        pg.goto(url_linha, timeout=60000)
+        pg.wait_for_timeout(12000)
+        tit = pg.title()
+        if "inha" not in tit and "etr" not in tit:
+            manda(f"pagina da linha {nome_linha} nao carregou (titulo: {tit[:60]})")
+            raise SystemExit
+        r2 = pg.evaluate(CLIQUE_EST, estacao)
+        pg.wait_for_timeout(11000)
+        txt = pg.evaluate("document.body.innerText")
+        b.close()
+
+    i = txt.find("Outros horários")
+    j = txt.find("Próximas chegadas")
+    if i < 0 and j < 0:
+        manda(f"⚠️ nao abriu a grade de {estacao} na linha {nome_linha}")
+        raise SystemExit
+    fatia = txt[min(x for x in [i,j] if x>=0):]
+    RUINS = ("baixe o aplicativo","permita-nos","permitirnão","utilizamos cookies","mais opções","para ver os horários de chegada")
+    limpas = []
+    for l in fatia.splitlines():
+        ll = l.strip().lower()
+        if not ll: continue
+        if any(r in ll for r in RUINS): break
+        limpas.append(l.strip())
+    corpo = "\n".join(limpas)[:900] if limpas else fatia[:900]
+    manda(f"🚇 METRÔ {nome_linha.upper()} · {estacao}\n\n{corpo}")
+except SystemExit:
+    pass
+except Exception as e:
+    manda(f"⚠️ metro falhou: {str(e)[:180]}")
+PYEOF
