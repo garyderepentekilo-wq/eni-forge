@@ -1,0 +1,119 @@
+name: ENI Onibus
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        required: true
+        type: string
+      modo:
+        required: true
+        type: string
+      q:
+        required: true
+        type: string
+
+jobs:
+  onibus:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Onibus AO VIVO — core.cittamobi
+        env:
+          TG_TOKEN: "${{ secrets.TELEGRAM_TOKEN }}"
+          TG_CHAT: "${{ inputs.chat_id }}"
+          MODO: "${{ inputs.modo }}"
+          Q: "${{ inputs.q }}"
+        run: |
+          python3 <<'PYEOF'
+import urllib.request, urllib.parse, json, os, math
+CORE = "https://core.cittamobi.com.br"
+TOK = "$2a$10$aGN1MBopPjiM/97AzcG28ugrkNejBLKz8sJ/.vJ3RNDRENgyUX1t6"
+H = {"User-Agent":"Mozilla/5.0","Accept":"application/json","username": TOK}
+
+def get(p, timeout=30):
+    return json.loads(urllib.request.urlopen(urllib.request.Request(CORE+p, headers=H), timeout=timeout).read().decode())
+
+def enviar(texto, botoes=None):
+    payload = {"chat_id": os.environ["TG_CHAT"], "text": texto[:3800]}
+    if botoes: payload["reply_markup"] = {"inline_keyboard": botoes}
+    req = urllib.request.Request("https://api.telegram.org/bot"+os.environ["TG_TOKEN"]+"/sendMessage",
+        data=json.dumps(payload).encode(), headers={"Content-Type":"application/json"})
+    urllib.request.urlopen(req, timeout=20)
+
+def hav(a,b,c,d):
+    p1,p2 = math.radians(a), math.radians(c)
+    dp,dl = math.radians(c-a), math.radians(d-b)
+    x = math.sin(dp/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
+    return 2*6371000*math.asin(math.sqrt(x))
+
+def maps(lat,lng):
+    return "https://maps.google.com/?q="+("%.6f"%lat)+","+("%.6f"%lng)+"&z=20"
+
+def eta(seg):
+    if seg is None: return "?"
+    m,s = divmod(int(seg), 60)
+    return ("%dmin%02d"%(m,s)) if m else ("%ds"%s)
+
+modo, q = os.environ["MODO"], os.environ["Q"]
+
+if modo == "prever":
+    sid = q
+    try:
+        pred = get("/prediction/stop/"+sid)
+        linhas = []
+        for s in pred.get("services", []):
+            for v in (s.get("vehicles") or [])[:2]:
+                ex = (" ♿" if v.get("wheelchair") else "")+(" ❄" if v.get("climatized") else "")
+                linhas.append("🚌 "+str(s.get("routeCode") or "?")+" → "+str(s.get("routeMnemonic") or "")[:30]+
+                    " · "+eta(v.get("prediction"))+" ("+str(v.get("prefix") or "?")+")"+ex)
+        texto = "🚏 parada "+sid[:8]+" — AO VIVO:\n\n"+"\n".join(linhas[:10]) if linhas else "🚏 sem previsão ativa agora"
+        botoes = [[{"text":"🔄 Atualizar", "callback_data":"cbp:"+sid}]]
+        enviar(texto, botoes)
+    except Exception as e:
+        enviar("🚏 falha: "+str(e)[:120])
+    raise SystemExit(0)
+
+if modo == "endereco":
+    lat = lng = None
+    try:
+        u = "https://nominatim.openstreetmap.org/search?"+urllib.parse.urlencode({"q":q+", Brasil","format":"json","limit":1})
+        j = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent":"bot-onibus-LO/1.0"}), timeout=20).read().decode())
+        if j: lat, lng = float(j[0]["lat"]), float(j[0]["lon"])
+    except: pass
+    if lat is None:
+        u = "https://photon.komoot.io/api/?"+urllib.parse.urlencode({"q":q+" Brasil","limit":1})
+        f0 = json.loads(urllib.request.urlopen(u, timeout=20).read().decode())["features"][0]
+        lng, lat = f0["geometry"]["coordinates"]
+    origem = q
+else:
+    lat, lng = [float(x) for x in q.split(",")]
+    origem = "sua localizacao"
+
+d = 600/111320.0
+stops = get("/stops/viewport/v2?"+urllib.parse.urlencode({"nelat":lat+d,"nelng":lng+d*1.4,"swlat":lat-d,"swlng":lng-d*1.4}))
+scored = sorted(((s, hav(lat,lng, s["location"]["lat"], s["location"]["lng"])) for s in stops if s.get("location") and s.get("mnemonic")), key=lambda x: x[1])[:5]
+
+if not scored:
+    enviar("🚏 Nenhuma parada num raio de 600m de "+origem)
+    raise SystemExit(0)
+
+blocos = []
+botoes = [[{"text":"📍 você está aqui", "url": maps(lat,lng)}]]
+for s, dist in scored:
+    nome = s["mnemonic"][:50]
+    slat = s["location"]["lat"]; slng = s["location"]["lng"]
+    linhas_v = []
+    try:
+        pred = get("/prediction/stop/"+s["id"])
+        for sv in pred.get("services", []):
+            for v in (sv.get("vehicles") or [])[:1]:
+                ex = (" ♿" if v.get("wheelchair") else "")
+                linhas_v.append("🚌 "+str(sv.get("routeCode") or "?")+" → "+str(sv.get("routeMnemonic") or "")[:24]+
+                    " · "+eta(v.get("prediction"))+ex)
+    except: pass
+    blocos.append("🚏 "+str(int(dist))+"m — "+nome+("\n"+"\n".join(linhas_v[:2]) if linhas_v else "\n (sem previsão ativa)"))
+    botoes.append([{"text":("🚏 "+str(int(dist))+"m — "+nome)[:58], "url": maps(slat, slng)}])
+    botoes.append([{"text":("🚏 "+str(int(dist))+"m — "+nome+" (ao vivo)")[:58], "callback_data":"cbp:"+s["id"]}])
+
+msg = "🚌 ÔNIBUS AO VIVO perto de "+origem+":\n\n"+"\n\n".join(blocos)
+enviar(msg, botoes)
+PYEOF
