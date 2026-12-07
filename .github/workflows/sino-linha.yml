@@ -28,86 +28,86 @@ jobs:
           MODO: "${{ inputs.modo }}"
         run: |
           python3 <<'PYEOF'
-import urllib.request, urllib.parse, json, os, math
-CORE = "https://core.cittamobi.com.br"
-TOK = "$2a$10$aGN1MBopPjiM/97AzcG28ugrkNejBLKz8sJ/.vJ3RNDRENgyUX1t6"
-H = {"User-Agent":"Mozilla/5.0","Accept":"application/json","username": TOK}
+          import urllib.request, urllib.parse, json, os, math
+          CORE = "https://core.cittamobi.com.br"
+          TOK = "$2a$10$aGN1MBopPjiM/97AzcG28ugrkNejBLKz8sJ/.vJ3RNDRENgyUX1t6"
+          H = {"User-Agent":"Mozilla/5.0","Accept":"application/json","username": TOK}
 
-def get(p, timeout=30):
-    return json.loads(urllib.request.urlopen(urllib.request.Request(CORE+p, headers=H), timeout=timeout).read().decode())
+          def get(p, timeout=30):
+              return json.loads(urllib.request.urlopen(urllib.request.Request(CORE+p, headers=H), timeout=timeout).read().decode())
 
-def enviar(texto, botoes=None):
-    payload = {"chat_id": os.environ["TG_CHAT"], "text": texto[:3800]}
-    if botoes: payload["reply_markup"] = {"inline_keyboard": botoes}
-    req = urllib.request.Request("https://api.telegram.org/bot"+os.environ["TG_TOKEN"]+"/sendMessage",
-        data=json.dumps(payload).encode(), headers={"Content-Type":"application/json"})
-    urllib.request.urlopen(req, timeout=20)
+          def enviar(texto, botoes=None):
+              payload = {"chat_id": os.environ["TG_CHAT"], "text": texto[:3800]}
+              if botoes: payload["reply_markup"] = {"inline_keyboard": botoes}
+              req = urllib.request.Request("https://api.telegram.org/bot"+os.environ["TG_TOKEN"]+"/sendMessage",
+                  data=json.dumps(payload).encode(), headers={"Content-Type":"application/json"})
+              urllib.request.urlopen(req, timeout=20)
 
-def maps(lat, lng):
-    return "https://maps.google.com/?q="+("%.6f"%lat)+","+("%.6f"%lng)+"&z=18"
+          def maps(lat, lng):
+              return "https://maps.google.com/?q="+("%.6f"%lat)+","+("%.6f"%lng)+"&z=18"
 
-modo = os.environ["MODO"]
-if modo == "frota":
-    service_id = os.environ["REGIAO"]
-    try:
-        frota = get("/vehicles/service/"+service_id)
-        if not frota:
-            enviar("🚌 nenhum veículo ativo nessa linha agora.")
-            raise SystemExit(0)
-        linhas = ["🚌 FROTA AO VIVO — "+str(len(frota))+" veículos na rua:\n"]
-        botoes = []
-        for v in frota[:10]:
-            lat = v.get("lat"); lng = v.get("lng")
-            vel = int(v.get("averageSpeed") or 0)
-            linhas.append("• "+str(v.get("prefix") or "?")+" — "+str(vel)+" km/h"+(" ♿" if v.get("wheelchair") else ""))
-            if lat and lng:
-                botoes.append([{"text":("🚌 "+str(v.get("prefix"))+" ("+str(vel)+" km/h)")[:58], "url": maps(lat, lng)}])
-        botoes.append([{"text":"🔄 Atualizar frota", "callback_data":"cln:"+service_id}])
-        enviar("\n".join(linhas), botoes)
-    except Exception as e:
-        enviar("🚌 falha na frota: "+str(e)[:120])
-    raise SystemExit(0)
+          modo = os.environ["MODO"]
+          if modo == "frota":
+              service_id = os.environ["REGIAO"]
+              try:
+                  frota = get("/vehicles/service/"+service_id)
+                  if not frota:
+                      enviar("🚌 nenhum veículo ativo nessa linha agora.")
+                      raise SystemExit(0)
+                  linhas = ["🚌 FROTA AO VIVO — "+str(len(frota))+" veículos na rua:\n"]
+                  botoes = []
+                  for v in frota[:10]:
+                      lat = v.get("lat"); lng = v.get("lng")
+                      vel = int(v.get("averageSpeed") or 0)
+                      linhas.append("• "+str(v.get("prefix") or "?")+" — "+str(vel)+" km/h"+(" ♿" if v.get("wheelchair") else ""))
+                      if lat and lng:
+                          botoes.append([{"text":("🚌 "+str(v.get("prefix"))+" ("+str(vel)+" km/h)")[:58], "url": maps(lat, lng)}])
+                  botoes.append([{"text":"🔄 Atualizar frota", "callback_data":"cln:"+service_id}])
+                  enviar("\n".join(linhas), botoes)
+              except Exception as e:
+                  enviar("🚌 falha na frota: "+str(e)[:120])
+              raise SystemExit(0)
 
-numero = os.environ["NUMERO"]
-regiao = os.environ["REGIAO"]
-try:
-    if "," in regiao and regiao.replace(",","").replace(".","").replace("-","").strip().isdigit():
-        lat, lng = [float(x) for x in regiao.split(",")]
-        nome_reg = "aqui"
-    else:
-        lat = lng = None
-    try:
-        u = "https://nominatim.openstreetmap.org/search?"+urllib.parse.urlencode({"q":regiao+", Brasil","format":"json","limit":1})
-        j = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent":"bot-onibus-LO/1.0"}), timeout=20).read().decode())
-        if j: lat, lng = float(j[0]["lat"]), float(j[0]["lon"])
-    except: pass
-    if lat is None:
-        u = "https://photon.komoot.io/api/?"+urllib.parse.urlencode({"q":regiao+" Brasil","limit":1})
-        f0 = json.loads(urllib.request.urlopen(u, timeout=20).read().decode())["features"][0]
-        lng, lat = f0["geometry"]["coordinates"]
-    nome_reg = regiao
-    d = 600/111320.0
-    stops = get("/stops/viewport/v2?"+urllib.parse.urlencode({"nelat":lat+d,"nelng":lng+d*1.4,"swlat":lat-d,"swlng":lng-d*1.4}))
-    matches = {}
-    import unicodedata as _u
-    def _norm(t):
-        return _u.normalize("NFKD", str(t)).encode("ascii","ignore").decode().lower()
-    num = _norm(numero)
-    for s in stops[:30]:
-        try:
-            pred = get("/prediction/stop/"+s["id"])
-            for sv in pred.get("services", []):
-                rc = sv.get("routeCode") or ""
-                rm = (sv.get("routeMnemonic") or "")
-                sm = (sv.get("serviceMnemonic") or "")
-                if (num in _norm(rc) or num in _norm(rm) or num in _norm(sm)) and rc not in matches:
-                    matches[rc] = (sv.get("serviceId"), rm)
-        except: pass
-    if not matches:
-        enviar("🚌 Linha "+numero+" não apareceu nas paradas perto de "+nome_reg+".")
-    else:
-        botoes = [[{"text":("🚌 "+rc+" "+info[1][:30]+" (frota ao vivo)")[:58], "callback_data":"cln:"+info[0]}] for rc, info in list(matches.items())[:8]]
-        enviar("🚌 Linhas "+numero+" em "+nome_reg+" — toque pra ver a frota ao vivo no mapa:", botoes)
-except Exception as e:
-    enviar("/linha falhou: "+str(e)[:130])
-PYEOF
+          numero = os.environ["NUMERO"]
+          regiao = os.environ["REGIAO"]
+          try:
+              if "," in regiao and regiao.replace(",","").replace(".","").replace("-","").strip().isdigit():
+                  lat, lng = [float(x) for x in regiao.split(",")]
+                  nome_reg = "aqui"
+              else:
+                  lat = lng = None
+              try:
+                  u = "https://nominatim.openstreetmap.org/search?"+urllib.parse.urlencode({"q":regiao+", Brasil","format":"json","limit":1})
+                  j = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent":"bot-onibus-LO/1.0"}), timeout=20).read().decode())
+                  if j: lat, lng = float(j[0]["lat"]), float(j[0]["lon"])
+              except: pass
+              if lat is None:
+                  u = "https://photon.komoot.io/api/?"+urllib.parse.urlencode({"q":regiao+" Brasil","limit":1})
+                  f0 = json.loads(urllib.request.urlopen(u, timeout=20).read().decode())["features"][0]
+                  lng, lat = f0["geometry"]["coordinates"]
+              nome_reg = regiao
+              d = 600/111320.0
+              stops = get("/stops/viewport/v2?"+urllib.parse.urlencode({"nelat":lat+d,"nelng":lng+d*1.4,"swlat":lat-d,"swlng":lng-d*1.4}))
+              matches = {}
+              import unicodedata as _u
+              def _norm(t):
+                  return _u.normalize("NFKD", str(t)).encode("ascii","ignore").decode().lower()
+              num = _norm(numero)
+              for s in stops[:30]:
+                  try:
+                      pred = get("/prediction/stop/"+s["id"])
+                      for sv in pred.get("services", []):
+                          rc = sv.get("routeCode") or ""
+                          rm = (sv.get("routeMnemonic") or "")
+                          sm = (sv.get("serviceMnemonic") or "")
+                          if (num in _norm(rc) or num in _norm(rm) or num in _norm(sm)) and rc not in matches:
+                              matches[rc] = (sv.get("serviceId"), rm)
+                  except: pass
+              if not matches:
+                  enviar("🚌 Linha "+numero+" não apareceu nas paradas perto de "+nome_reg+".")
+              else:
+                  botoes = [[{"text":("🚌 "+rc+" "+info[1][:30]+" (frota ao vivo)")[:58], "callback_data":"cln:"+info[0]}] for rc, info in list(matches.items())[:8]]
+                  enviar("🚌 Linhas "+numero+" em "+nome_reg+" — toque pra ver a frota ao vivo no mapa:", botoes)
+          except Exception as e:
+              enviar("/linha falhou: "+str(e)[:130])
+          PYEOF
