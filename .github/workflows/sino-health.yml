@@ -38,7 +38,7 @@ jobs:
           s,b=http(W)
           L.append("🧠 <b>Cloudflare</b> (cérebro): "+("no ar ✓" if s==200 else ("responde (probe "+str(s)+")" if s in(403,405) else "FORA ✗ ("+str(s)+")")))
           wi=tg("getWebhookInfo").get("result",{})
-          err=wi.get("last_error_message")
+          import time as _t; err=wi.get("last_error_message"); ed=wi.get("last_error_date") or 0; err=err if (_t.time()-ed)<3600 else None
           L.append("🔗 Webhook: "+("apontado ✓" if wi.get("url") else "SEM URL ✗")+" · fila "+str(wi.get("pending_update_count",0))+(" · ⚠ "+err[:45] if err else " · sem erro recente"))
           s,b=http("https://api.github.com/repos/"+REPO+"/actions/runs?per_page=6",{"Authorization":"token "+GHT,"Accept":"application/vnd.github+json"})
           try:
