@@ -1,0 +1,62 @@
+name: ENI Placa
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id: {required: true, type: string}
+      placa: {required: true, type: string}
+permissions: {contents: read}
+jobs:
+  placa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: rodizio SP pela placa
+        env:
+          TG_TOKEN: "${{ secrets.TELEGRAM_TOKEN }}"
+          TG_CHAT: "${{ inputs.chat_id }}"
+          PLACA: "${{ inputs.placa }}"
+        run: |
+          python3 <<'PYEOF'
+          import json, os, re, urllib.request
+          from datetime import datetime, timezone, timedelta
+          TG=os.environ["TG_TOKEN"]; CHAT=os.environ["TG_CHAT"]; P=os.environ["PLACA"]
+          def env(t):
+              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TG+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t,"parse_mode":"HTML"}).encode(),headers={"Content-Type":"application/json"}),timeout=20)
+          p=re.sub(r"[^A-Za-z0-9]","",P).upper()
+          antiga=re.match(r"^[A-Z]{3}[0-9]{4}$",p); mercosul=re.match(r"^[A-Z]{3}[0-9][A-Z][0-9]{2}$",p)
+          if not (antiga or mercosul):
+              env('🚗 placa "'+P+'" inválida. Usa ABC1D23 (Mercosul) ou ABC-1234 (antiga).'); raise SystemExit
+          fin=p[-1]
+          DIAS={"1":"SEGUNDA","2":"SEGUNDA","3":"TERÇA","4":"TERÇA","5":"QUARTA","6":"QUARTA","7":"QUINTA","8":"QUINTA","9":"SEXTA","0":"SEXTA"}
+          dia=DIAS[fin]
+          hoje=datetime.now(timezone(timedelta(hours=-3))).date()
+          wd=hoje.weekday()
+          NOMES=["SEGUNDA","TERÇA","QUARTA","QUINTA","SEXTA","SÁBADO","DOMINGO"]
+          suspenso=(datetime(2026,12,21).date()<=hoje<=datetime(2027,1,8).date())
+          feriado=False
+          try:
+              j=json.loads(urllib.request.urlopen("https://brasilapi.com.br/api/feriados/v1/"+str(hoje.year),timeout=15).read().decode())
+              feriado=any(x.get("date")==hoje.isoformat() for x in j)
+          except Exception: pass
+          L=["🚗 <b>PLACA "+p+"</b> · final "+fin+" ("+("Mercosul" if mercosul else "antiga")+")",
+             "🚫 Rodízio: <b>"+dia+"-FEIRA</b>",
+             "🕐 7h–10h e 17h–20h",
+             "📍 Centro Expandido de SP (mini-anel viário)",""]
+          if suspenso:
+              L.append("🎉 Rodízio SUSPENSO até 08/01 — volta 11/01/2027. Hoje qualquer placa roda.")
+          elif wd>=5:
+              L.append("✅ Hoje é "+NOMES[wd]+" — sem rodízio, qualquer placa roda.")
+          elif feriado:
+              L.append("✅ Hoje é feriado nacional — sem rodízio.")
+          else:
+              proib={"SEGUNDA":("1","2"),"TERÇA":("3","4"),"QUARTA":("5","6"),"QUINTA":("7","8"),"SEXTA":("9","0")}[NOMES[wd]]
+              if fin in proib:
+                  L.append("⚠️ HOJE ("+NOMES[wd]+") é o teu dia: NÃO rode no centro 7–10h e 17–20h.")
+              else:
+                  L.append("✅ Hoje ("+NOMES[wd]+", finais "+proib[0]+" e "+proib[1]+") teu carro roda livre.")
+          msg="\n".join(L)
+          print(msg)
+          env(msg)
+          print("PLACA_ENVIADA")
+
+          PYEOF
