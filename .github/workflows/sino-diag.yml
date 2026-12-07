@@ -19,28 +19,28 @@ jobs:
           CHAT: "${{ inputs.chat }}"
         run: |
           python3 <<'PYEOF'
-          import json, os, time, urllib.request, urllib.parse
-          TG = os.environ["TG"]; CHAT = os.environ["CHAT"]
-          W = "https://sino-kali.worldeffects752.workers.dev"
-          def tg(m, **p):
-              u = "https://api.telegram.org/bot" + TG + "/" + m
-              if p: u += "?" + urllib.parse.urlencode(p)
+          import json, os, time, urllib.request, urllib.parse, urllib.error
+          TG=os.environ["TG"]; CHAT=os.environ["CHAT"]
+          W="https://sino-kali.worldeffects752.workers.dev"
+          UA="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
+          def tg(m,**p):
+              u="https://api.telegram.org/bot"+TG+"/"+m
+              if p: u+="?"+urllib.parse.urlencode(p)
               try:
-                  with urllib.request.urlopen(u, timeout=30) as r: return json.loads(r.read().decode())
-              except Exception as e: return {"err": str(e)}
-          print("ME:", json.dumps(tg("getMe")))
-          print("WEBHOOK_ANTES:", json.dumps(tg("getWebhookInfo")))
-          print("SET:", json.dumps(tg("setWebhook", url=W, drop_pending_updates="true", allowed_updates=json.dumps(["message","callback_query"]))))
-          print("WEBHOOK_DEPOIS:", json.dumps(tg("getWebhookInfo")))
+                  with urllib.request.urlopen(u,timeout=30) as r: return json.loads(r.read().decode())
+              except Exception as e: return {"err":str(e)}
+          print("WEBHOOK:", json.dumps(tg("getWebhookInfo")))
           def post(text):
-              body = json.dumps({"update_id":1,"message":{"message_id":1,"chat":{"id":int(CHAT),"type":"private"},"text":text}}).encode()
-              req = urllib.request.Request(W, data=body, headers={"Content-Type":"application/json"})
+              body=json.dumps({"update_id":1,"message":{"message_id":1,"chat":{"id":int(CHAT),"type":"private"},"text":text}}).encode()
+              req=urllib.request.Request(W,data=body,headers={"Content-Type":"application/json","User-Agent":UA})
               try:
-                  with urllib.request.urlopen(req, timeout=30) as r: return r.status, r.read().decode()[:80]
+                  with urllib.request.urlopen(req,timeout=30) as r: return r.status, r.read().decode()[:120]
+              except urllib.error.HTTPError as e: return e.code, e.read().decode()[:200]
               except Exception as e: return None, str(e)
           print("TEST_START:", post("/start"))
           print("TEST_HORARIOS:", post("/horarios I10"))
-          time.sleep(6)
+          print("TEST_TREM:", post("/trem"))
+          time.sleep(8)
           print("DONE")
 
           PYEOF
