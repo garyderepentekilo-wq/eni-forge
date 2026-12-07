@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       chat_id: {required: true, type: string}
-permissions: {contents: read}
+permissions: {contents: read, actions: read}
 jobs:
   health:
     runs-on: ubuntu-latest
@@ -12,7 +12,7 @@ jobs:
       - name: saude da fabrica
         env:
           TG: "${{ secrets.TELEGRAM_TOKEN }}"
-          GH: "${{ secrets.GH_TOKEN }}"
+          GH: "${{ github.token }}"
           CHAT: "${{ inputs.chat_id }}"
           REPO: "garyderepentekilo-wq/eni-forge"
         run: |
