@@ -1,0 +1,41 @@
+name: SINO Health
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: saude da fabrica
+        env:
+          TG: "${{ secrets.TELEGRAM_TOKEN }}"
+        run: |
+          python3 <<'PYEOF'
+          import json, os, urllib.request, urllib.parse, urllib.error
+          TG=os.environ["TG"]
+          def tg(m):
+              try:
+                  with urllib.request.urlopen("https://api.telegram.org/bot"+TG+"/"+m,timeout=25) as r: return json.loads(r.read().decode())
+              except Exception as e: return {"err":str(e)}
+          me=tg("getMe"); wi=tg("getWebhookInfo"); w=wi.get("result",{})
+          print("BOT:", json.dumps(me.get("result",{}),ensure_ascii=False)[:120])
+          print("WEBHOOK:", json.dumps({k:w.get(k) for k in ("url","pending_update_count","last_error_message","last_error_date")},ensure_ascii=False))
+          def probe(name,url,headers=None,data=None):
+              h={"User-Agent":"Mozilla/5.0"}
+              if headers: h.update(headers)
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers=h,data=data),timeout=25) as r:
+                      b=r.read().decode(); print(name+": HTTP",r.status,len(b),"chars")
+              except urllib.error.HTTPError as e: print(name+": HTTP",e.code)
+              except Exception as e: print(name+": ERR",str(e)[:80])
+          probe("VIAMOBILIDADE","https://fde-proximotrem-prd-hhbqdtdzdyhtgxhr.a01.azurefd.net/api/v1/lines",{"Ocp-Apim-Subscription-Key":"2548d4be3b2d460ca596a8e50c82bec9"})
+          lat,lng=-23.5489,-46.9342; d=600/111320.0
+          q=urllib.parse.urlencode({"nelat":lat+d,"nelng":lng+d*1.4,"swlat":lat-d,"swlng":lng-d*1.4})
+          probe("CITTAMOBI","https://core.cittamobi.com.br/stops/viewport/v2?"+q,{"username":"$2a$10$aGN1MBopPjiM/97AzcG28ugrkNejBLKz8sJ/.vJ3RNDRENgyUX1t6","Accept":"application/json"})
+          data=urllib.parse.urlencode({"request":"search_horario_linha","cod_empresa":1,"cod_filial":3,"cod_linha":"I10"}).encode()
+          probe("BENFICA","https://colaboradorbb.bburbano.com.br:8443/intranet/web/horarios_linhas/api/api",{"Content-Type":"application/x-www-form-urlencoded; charset=UTF-8","X-Requested-With":"XMLHttpRequest","Referer":"https://colaboradorbb.bburbano.com.br:8443/intranet/web/horarios_linhas/"},data)
+          print("HEALTH_DONE")
+
+          PYEOF
