@@ -20,42 +20,42 @@ jobs:
           LINHA: "${{ inputs.linha }}"
         run: |
           python3 <<'PYEOF'
-import urllib.request, urllib.parse, json, os
-BASE = "https://colaboradorbb.bburbano.com.br:8443/intranet/web/horarios_linhas/api/api"
-H = {"Content-Type":"application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With":"XMLHttpRequest", "User-Agent":"Mozilla/5.0", "Referer":"https://colaboradorbb.bburbano.com.br:8443/intranet/web/horarios_linhas/"}
-DIAS = [("search_horario_linha","DIAS UTEIS"), ("search_horario_linha_sabado","SABADOS"), ("search_horario_linha_domingo","DOMINGOS E FERIADOS"), ("search_horario_linha_feriado","FERIADOS")]
-linha = os.environ["LINHA"].strip().upper()
+          import urllib.request, urllib.parse, json, os
+          BASE = "https://colaboradorbb.bburbano.com.br:8443/intranet/web/horarios_linhas/api/api"
+          H = {"Content-Type":"application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With":"XMLHttpRequest", "User-Agent":"Mozilla/5.0", "Referer":"https://colaboradorbb.bburbano.com.br:8443/intranet/web/horarios_linhas/"}
+          DIAS = [("search_horario_linha","DIAS UTEIS"), ("search_horario_linha_sabado","SABADOS"), ("search_horario_linha_domingo","DOMINGOS E FERIADOS"), ("search_horario_linha_feriado","FERIADOS")]
+          linha = os.environ["LINHA"].strip().upper()
 
-def consulta(request):
-    data = urllib.parse.urlencode({"request": request, "cod_empresa": 1, "cod_filial": 3, "cod_linha": linha}).encode()
-    req = urllib.request.Request(BASE, data=data, headers=H)
-    try:
-        return json.loads(urllib.request.urlopen(req, timeout=45).read().decode())
-    except Exception as e:
-        return ["ERRO "+str(e)[:60]]
+          def consulta(request):
+              data = urllib.parse.urlencode({"request": request, "cod_empresa": 1, "cod_filial": 3, "cod_linha": linha}).encode()
+              req = urllib.request.Request(BASE, data=data, headers=H)
+              try:
+                  return json.loads(urllib.request.urlopen(req, timeout=45).read().decode())
+              except Exception as e:
+                  return ["ERRO "+str(e)[:60]]
 
-partes = []
-encontrou = False
-for request, rotulo in DIAS:
-    r = consulta(request)
-    objetos = [x for x in r if isinstance(x, dict) and "HORARIOS" in x]
-    if objetos:
-        encontrou = True
-        for o in objetos:
-            horarios = o.get("HORARIOS","").replace(" | "," ")
-            destino = o.get("DESTINO","")[:70]
-            partes.append("📅 "+rotulo+" — "+destino+"\n"+horarios)
+          partes = []
+          encontrou = False
+          for request, rotulo in DIAS:
+              r = consulta(request)
+              objetos = [x for x in r if isinstance(x, dict) and "HORARIOS" in x]
+              if objetos:
+                  encontrou = True
+                  for o in objetos:
+                      horarios = o.get("HORARIOS","").replace(" | "," ")
+                      destino = o.get("DESTINO","")[:70]
+                      partes.append("📅 "+rotulo+" — "+destino+"\n"+horarios)
 
-if not encontrou:
-    msg = "🚫 Nao achei horarios pra linha "+linha+". Tenta: /horarios I10"
-else:
-    msg = "🚌 HORARIOS OFICIAIS — "+linha+" (Benfica/Buriti Urbano)\n\n"+"\n\n".join(partes)
+          if not encontrou:
+              msg = "🚫 Nao achei horarios pra linha "+linha+". Tenta: /horarios I10"
+          else:
+              msg = "🚌 HORARIOS OFICIAIS — "+linha+" (Benfica/Buriti Urbano)\n\n"+"\n\n".join(partes)
 
-req = urllib.request.Request("https://api.telegram.org/bot"+os.environ["TG_TOKEN"]+"/sendMessage",
-    data=json.dumps({"chat_id": os.environ["TG_CHAT"], "text": msg[:3800]}).encode(), headers={"Content-Type":"application/json"})
-try:
-    urllib.request.urlopen(req, timeout=20)
-    print("ENVIADO")
-except Exception as e:
-    print("falha:", e)
-PYEOF
+          req = urllib.request.Request("https://api.telegram.org/bot"+os.environ["TG_TOKEN"]+"/sendMessage",
+              data=json.dumps({"chat_id": os.environ["TG_CHAT"], "text": msg[:3800]}).encode(), headers={"Content-Type":"application/json"})
+          try:
+              urllib.request.urlopen(req, timeout=20)
+              print("ENVIADO")
+          except Exception as e:
+              print("falha:", e)
+          PYEOF
