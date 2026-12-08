@@ -7,7 +7,7 @@ permissions: {contents: read}
 jobs:
   diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - run: |
           pip install -q playwright
@@ -25,33 +25,43 @@ jobs:
           captured=[]
           def handle_response(response):
               url=response.url
-              if any(k in url for k in ["movida","api","search","reservation","price","car","group","booking","quote","rate","availability"]):
+              if any(k in url for k in ["movida","api","search","reservation","price","car","group","booking","quote","rate","availability","angular"]):
                   try:
-                      body=response.text()[:800]
+                      body=response.text()[:600]
                   except: body=""
-                  captured.append(f"• {response.request.method} {response.status} {url[:100]}\n  {body[:200]}")
+                  captured.append(f"• {response.request.method} {response.status}\n  {url[:120]}\n  {body[:150]}")
           try:
               with sync_playwright() as p:
                   b=p.chromium.launch(headless=True,args=["--no-sandbox","--headless=new"])
-                  c=b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",locale="pt-BR",viewport={"width":412,"height":915})
+                  c=b.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",locale="pt-BR",viewport={"width":1920,"height":1080})
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
                   pg=c.new_page()
                   pg.on("response",handle_response)
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
-                  pg.wait_for_timeout(10000)
+                  pg.wait_for_timeout(12000)
+                  # remove readonly e preenche
                   try:
-                      pg.locator("input").first.click(); pg.wait_for_timeout(500)
-                      pg.locator("input").first.fill("Osasco"); pg.wait_for_timeout(2000)
-                      try: pg.locator("[role='listbox'] li").first.click(timeout=3000)
-                      except: pg.keyboard.press("Enter")
-                      pg.wait_for_timeout(3000)
-                  except Exception as e: print("form:",e)
-                  pg.wait_for_timeout(5000)
+                      pg.evaluate("""() => {
+                          document.querySelectorAll('input[readonly]').forEach(el => el.removeAttribute('readonly'));
+                      }""")
+                      pg.wait_for_timeout(1000)
+                      inputs=pg.locator("input[type='text'], input:not([type])")
+                      if inputs.count()>0:
+                          inputs.first.click(); pg.wait_for_timeout(500)
+                          inputs.first.fill("Osasco"); pg.wait_for_timeout(2000)
+                          try:
+                              pg.locator("[role='listbox'] li, .autocomplete-item, .suggestion").first.click(timeout=3000)
+                          except:
+                              pg.keyboard.press("Enter")
+                          pg.wait_for_timeout(2000)
+                  except Exception as e:
+                      print("form:",e)
+                  pg.wait_for_timeout(8000)
                   b.close()
               if captured:
-                  env("🔍 <b>APIs interceptadas ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:12]))
+                  env("🔍 <b>APIs interceptadas ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:10]))
               else:
-                  env("🔍 Nenhum endpoint capturado. Site pode usar GraphQL/WebSockets.")
+                  env("🔍 Nenhum endpoint capturado.")
               print("DIAG_OK",len(captured))
           except Exception as e:
               env("❌ diag: "+str(e)[:200])
