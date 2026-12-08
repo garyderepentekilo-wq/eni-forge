@@ -50,37 +50,20 @@ jobs:
                   low=(tit+" "+pg.evaluate("()=>document.body.innerText")).lower()
                   if any(m in low for m in ["just a moment","attention required","challenge-platform"]):
                       b.close(); env("🚗 Cloudflare bloqueou.\n<b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nAbre no celular: "+link); raise SystemExit
-                  # preenche via JS (bypass Angular)
-                  pg.evaluate("""(loja) => {
-                      const inp = document.querySelector('#search-engine-v2-mobile, input[placeholder*="Local"], input[placeholder*="local"]');
-                      if(!inp) return;
-                      inp.removeAttribute('readonly');
-                      inp.value = loja;
-                      inp.dispatchEvent(new Event('input',{bubbles:true}));
-                      inp.dispatchEvent(new Event('change',{bubbles:true}));
-                  }""", LOJA)
+                  # preenche local via JS
+                  js1="const inp=document.querySelector('#search-engine-v2-mobile,input[placeholder*=Local],input[placeholder*=local]');if(inp){inp.removeAttribute('readonly');inp.value=arguments[0];inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));}"
+                  pg.evaluate(js1, LOJA)
                   pg.wait_for_timeout(3000)
-                  # clica na sugestão
-                  try:
-                      pg.evaluate("""() => {
-                          const li = document.querySelector('li, [role="option"], [role="listbox"] > *');
-                          if(li) li.click();
-                      }""")
+                  # clica sugestão
+                  try: pg.evaluate("const li=document.querySelector('li,[role=option],[role=listbox]>*');if(li)li.click();")
                   except: pass
                   pg.wait_for_timeout(2000)
                   # preenche datas
-                  pg.evaluate("""(ret,dev) => {
-                      const inputs = document.querySelectorAll('input[type="date"], input[placeholder*="Data"], input[name*="date"]');
-                      if(inputs[0]){inputs[0].removeAttribute('readonly');inputs[0].value=ret;inputs[0].dispatchEvent(new Event('input',{bubbles:true}));inputs[0].dispatchEvent(new Event('change',{bubbles:true}));}
-                      if(inputs[1]){inputs[1].removeAttribute('readonly');inputs[1].value=dev;inputs[1].dispatchEvent(new Event('input',{bubbles:true}));inputs[1].dispatchEvent(new Event('change',{bubbles:true}));}
-                  }""", RET, DEV)
+                  js2="const ins=document.querySelectorAll('input[type=date],input[placeholder*=Data],input[name*=date]');if(ins[0]){ins[0].removeAttribute('readonly');ins[0].value=arguments[0].ret;ins[0].dispatchEvent(new Event('input',{bubbles:true}));ins[0].dispatchEvent(new Event('change',{bubbles:true}));}if(ins[1]){ins[1].removeAttribute('readonly');ins[1].value=arguments[0].dev;ins[1].dispatchEvent(new Event('input',{bubbles:true}));ins[1].dispatchEvent(new Event('change',{bubbles:true}));}"
+                  pg.evaluate(js2, {"ret": RET, "dev": DEV})
                   pg.wait_for_timeout(2000)
                   # clica buscar
-                  try:
-                      pg.evaluate("""() => {
-                          const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Buscar'));
-                          if(btn) btn.click();
-                      }""")
+                  try: pg.evaluate("const btn=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Buscar'));if(btn)btn.click();")
                   except: pass
                   pg.wait_for_timeout(15000)
                   txt=pg.evaluate("()=>document.body.innerText"); b.close()
@@ -91,7 +74,7 @@ jobs:
                   env(status+" <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nMenor: <b>R$ "+("%.2f"%mn)+"</b>"+((" · teto R$ "+TETO) if TETO else "")+"\n"+link)
               else:
                   env("🚗 <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nSem preço legível.\nAbre no celular: "+link)
-              print("MOVIDA4_OK",hit,len(precos))
+              print("MOVIDA5_OK",hit,len(precos))
           except SystemExit: pass
           except Exception as e:
               env("🚗 movida falhou: "+str(e)[:150]+"\nLink: "+link)
