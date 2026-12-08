@@ -39,40 +39,37 @@ jobs:
                   pg.on("response",handle_response)
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
                   pg.wait_for_timeout(12000)
-                  # JS puro: remove readonly, foca, insere texto
-                  js_fill="""(text) => {
-                      const inp = document.querySelector('#search-engine-v2-mobile, input[placeholder*=Local], input[placeholder*=local]');
+                  # nativeInputValueSetter pra Angular/React
+                  js_native="""(text) => {
+                      const inp = document.querySelector('#search-engine-v2-mobile, input[placeholder*=Local]');
                       if(!inp) return 'no input';
-                      inp.removeAttribute('readonly');
-                      inp.focus();
-                      // usa execCommand pra disparar listeners do Angular
-                      document.execCommand('insertText', false, text);
-                      inp.dispatchEvent(new Event('input',{bubbles:true}));
-                      inp.dispatchEvent(new Event('change',{bubbles:true}));
-                      return 'filled: '+inp.value;
+                      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                      nativeInputValueSetter.call(inp, text);
+                      inp.dispatchEvent(new Event('input', { bubbles: true }));
+                      inp.dispatchEvent(new Event('change', { bubbles: true }));
+                      return 'set: '+inp.value;
                   }"""
-                  res=pg.evaluate(js_fill, "Osasco")
-                  print("fill result:",res)
+                  res=pg.evaluate(js_native, "Osasco")
+                  print("native fill:",res)
                   pg.wait_for_timeout(3000)
-                  # clica sugestão via JS
-                  try:
-                      pg.evaluate("() => { const li=document.querySelector('li,[role=option]'); if(li) li.click(); }")
+                  # sugestão
+                  try: pg.evaluate("() => { const li=document.querySelector('li,[role=option]'); if(li) li.click(); }")
                   except: pass
                   pg.wait_for_timeout(2000)
                   # datas
                   js_dates="""(args) => {
                       const ins=document.querySelectorAll('input[placeholder*=Data], input[type=date]');
+                      const setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;
                       let r='';
-                      if(ins[0]){ins[0].removeAttribute('readonly');ins[0].focus();document.execCommand('insertText',false,args.ret);ins[0].dispatchEvent(new Event('input',{bubbles:true}));r+='ret ok ';}
-                      if(ins[1]){ins[1].removeAttribute('readonly');ins[1].focus();document.execCommand('insertText',false,args.dev);ins[1].dispatchEvent(new Event('input',{bubbles:true}));r+='dev ok';}
+                      if(ins[0]){setter.call(ins[0],args.ret);ins[0].dispatchEvent(new Event('input',{bubbles:true}));r+='ret ';}
+                      if(ins[1]){setter.call(ins[1],args.dev);ins[1].dispatchEvent(new Event('input',{bubbles:true}));r+='dev';}
                       return r;
                   }"""
                   res2=pg.evaluate(js_dates, {"ret":"23/12/2026","dev":"26/12/2026"})
-                  print("dates result:",res2)
+                  print("dates:",res2)
                   pg.wait_for_timeout(2000)
                   # buscar
-                  try:
-                      pg.evaluate("() => { const btn=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Buscar')); if(btn) btn.click(); }")
+                  try: pg.evaluate("() => { const btn=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Buscar')); if(btn) btn.click(); }")
                   except: pass
                   pg.wait_for_timeout(15000)
                   b.close()
@@ -80,8 +77,8 @@ jobs:
                   env("🔍 <b>APIs ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:12]))
               else:
                   env("🔍 Nenhum endpoint capturado.")
-              print("DIAG5_OK",len(captured))
+              print("DIAG6_OK",len(captured))
           except Exception as e:
-              env("❌ diag5: "+str(e)[:200])
+              env("❌ diag6: "+str(e)[:200])
 
           PYEOF
