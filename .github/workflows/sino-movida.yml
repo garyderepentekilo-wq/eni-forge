@@ -1,0 +1,52 @@
+name: ENI Movida
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id: {required: true, type: string}
+      q: {required: false, type: string}
+permissions: {contents: read}
+jobs:
+  movida:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: navegador
+        run: |
+          pip install -q playwright
+          python3 -m playwright install --with-deps chromium
+      - name: movida publica
+        env:
+          TG_TOKEN: "${{ secrets.TELEGRAM_TOKEN }}"
+          TG_CHAT: "${{ inputs.chat_id }}"
+        run: |
+          python3 <<'PYEOF'
+          import os, re, json, urllib.request
+          from playwright.sync_api import sync_playwright
+          CHAT=os.environ["TG_CHAT"]; TOK=os.environ["TG_TOKEN"]
+          def env(t):
+              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML"}).encode(),headers={"Content-Type":"application/json"}),timeout=20)
+          try:
+              with sync_playwright() as p:
+                  b=p.chromium.launch(headless=True,args=["--no-sandbox","--disable-blink-features=AutomationControlled","--headless=new"])
+                  c=b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",locale="pt-BR",viewport={"width":412,"height":915})
+                  c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
+                  pg=c.new_page()
+                  pg.goto("https://www.movida.com.br/",timeout=60000)
+                  pg.wait_for_timeout(12000)
+                  tit=pg.title(); txt=pg.evaluate("()=>document.body.innerText")
+                  b.close()
+              low=(tit+" "+txt).lower()
+              if any(m in low for m in ["just a moment","attention required","challenge-platform","cf-browser-verification","verify you are human","access denied","checking your browser"]):
+                  env("🚗 A Movida está atrás do challenge de bot da Cloudflare — o navegador do runner não passou. É muro que eu não forço de cabeçada. (título: "+tit[:50]+")"); raise SystemExit
+              grupos=[g for g in ["Compacto","Sedan","SUV","Premium","Elétrico","Blindado","Hatch","Pickup","Híbrido"] if g.lower() in txt.lower()]
+              precos=list(dict.fromkeys(re.findall(r"R\$\s?[\d.,]+", txt)))
+              out=["🚗 <b>MOVIDA</b> — o que a página pública mostra:",""]
+              if grupos: out.append("Grupos: "+", ".join(dict.fromkeys(grupos)))
+              if precos: out.append("Preços vistos: "+", ".join(precos[:8]))
+              if not grupos and not precos: out.append("Página carregou mas sem grupos/preços no texto (a busca de diária precisa de formulário). título: "+tit[:60])
+              env("\n".join(out)); print("MOVIDA_OK", tit[:60])
+          except SystemExit: pass
+          except Exception as e:
+              env("🚗 movida falhou: "+str(e)[:150])
+
+          PYEOF
