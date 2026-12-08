@@ -29,27 +29,14 @@ jobs:
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
                   pg=c.new_page()
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
-                  pg.wait_for_timeout(12000)
-                  # dump de todos os inputs
-                  inputs=pg.evaluate("""() => {
-                      return Array.from(document.querySelectorAll('input,button,[role=button],a')).map(e => ({
-                          tag: e.tagName,
-                          id: e.id || '',
-                          cls: (e.className||'').toString().slice(0,60),
-                          ph: e.placeholder || '',
-                          txt: (e.textContent||'').slice(0,40),
-                          type: e.type || '',
-                          name: e.name || '',
-                          vis: e.offsetWidth>0 && e.offsetHeight>0
-                      })).filter(e => e.vis && (e.tag==='INPUT' || e.tag==='BUTTON' || e.txt.toLowerCase().includes('buscar') || e.ph.toLowerCase().includes('local') || e.ph.toLowerCase().includes('data')));
-                  }""")
+                  pg.wait_for_timeout(15000)
+                  tit=pg.title()
+                  body=pg.evaluate("()=>document.body.innerText")[:500]
+                  html=pg.evaluate("()=>document.documentElement.outerHTML")[:2000]
                   b.close()
-              lines=["🔍 <b>Inputs visíveis:</b>"]
-              for i in inputs[:20]:
-                  lines.append(f"• <{i['tag']}> id={i['id']} ph={i['ph']} txt={i['txt']} type={i['type']} name={i['name']}")
-              env("\n".join(lines))
-              print("DUMP_OK",len(inputs))
+              env("🔍 <b>Título:</b> "+tit+"\n\n<b>Body (500):</b>\n"+body+"\n\n<b>HTML (2000):</b>\n"+html[:1500])
+              print("DUMP2_OK",len(tit),len(body))
           except Exception as e:
-              env("❌ dump: "+str(e)[:200])
+              env("❌ dump2: "+str(e)[:200])
 
           PYEOF
