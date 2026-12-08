@@ -3,48 +3,59 @@ on:
   workflow_dispatch:
     inputs:
       chat_id: {required: true, type: string}
-      q: {required: false, type: string}
+      loja: {required: true, type: string}
+      ret: {required: true, type: string}
+      dev: {required: true, type: string}
+      teto: {required: false, type: string}
 permissions: {contents: read}
 jobs:
   movida:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: navegador
-        run: |
+      - run: |
           pip install -q playwright
           python3 -m playwright install --with-deps chromium
-      - name: movida publica
-        env:
+      - env:
           TG_TOKEN: "${{ secrets.TELEGRAM_TOKEN }}"
           TG_CHAT: "${{ inputs.chat_id }}"
+          LOJA: "${{ inputs.loja }}"
+          RET: "${{ inputs.ret }}"
+          DEV: "${{ inputs.dev }}"
+          TETO: "${{ inputs.teto }}"
         run: |
           python3 <<'PYEOF'
-          import os, re, json, urllib.request
+          import os, re, json, unicodedata, urllib.request, urllib.parse
           from playwright.sync_api import sync_playwright
           CHAT=os.environ["TG_CHAT"]; TOK=os.environ["TG_TOKEN"]
+          LOJA=os.environ["LOJA"]; RET=os.environ["RET"]; DEV=os.environ["DEV"]; TETO=os.environ["TETO"]
+          REAIS=["cotia granja viana","granja viana","barueri alphaville","alphaville","osasco","congonhas","campo belo","bela vista","consolacao","barra funda","tiete","caninde","brooklin","santo amaro","interlagos","itaim bibi","vila nova conceicao","vila mariana","saude","pinheiros","butanta","vila leopoldina","tatuape","itaquera","aricanduva","vila california","penha","tucuruvi","joao dias","guarulhos"]
+          def norm(s): return " ".join(unicodedata.normalize("NFKD",str(s)).encode("ascii","ignore").decode().lower().replace("-"," ").split())
           def env(t):
               urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML"}).encode(),headers={"Content-Type":"application/json"}),timeout=20)
+          n=norm(LOJA)
+          hit=next((k for k in REAIS if k==n or k in n or n in k), None)
+          if not hit:
+              env("🚗 não há loja Movida em \""+LOJA+"\". Só lojas reais (ex: Osasco, Cotia Granja Viana, Alphaville, Congonhas, Tatuapé, Pinheiros)."); raise SystemExit
+          params={"pickupLocation":LOJA,"dropoffLocation":LOJA,"pickupDate":RET,"dropoffDate":DEV,"pickupTime":"10:00","dropoffTime":"10:00"}
+          link="https://www.movida.com.br/aluguel-de-carros?"+urllib.parse.urlencode(params)
           try:
               with sync_playwright() as p:
                   b=p.chromium.launch(headless=True,args=["--no-sandbox","--disable-blink-features=AutomationControlled","--headless=new"])
                   c=b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",locale="pt-BR",viewport={"width":412,"height":915})
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
-                  pg=c.new_page()
-                  pg.goto("https://www.movida.com.br/",timeout=60000)
-                  pg.wait_for_timeout(12000)
-                  tit=pg.title(); txt=pg.evaluate("()=>document.body.innerText")
-                  b.close()
+                  pg=c.new_page(); pg.goto(link,timeout=60000); pg.wait_for_timeout(12000)
+                  tit=pg.title(); txt=pg.evaluate("()=>document.body.innerText"); b.close()
               low=(tit+" "+txt).lower()
-              if any(m in low for m in ["just a moment","attention required","challenge-platform","cf-browser-verification","verify you are human","access denied","checking your browser"]):
-                  env("🚗 A Movida está atrás do challenge de bot da Cloudflare — o navegador do runner não passou. É muro que eu não forço de cabeçada. (título: "+tit[:50]+")"); raise SystemExit
-              grupos=[g for g in ["Compacto","Sedan","SUV","Premium","Elétrico","Blindado","Hatch","Pickup","Híbrido"] if g.lower() in txt.lower()]
-              precos=list(dict.fromkeys(re.findall(r"R\$\s?[\d.,]+", txt)))
-              out=["🚗 <b>MOVIDA</b> — o que a página pública mostra:",""]
-              if grupos: out.append("Grupos: "+", ".join(dict.fromkeys(grupos)))
-              if precos: out.append("Preços vistos: "+", ".join(precos[:8]))
-              if not grupos and not precos: out.append("Página carregou mas sem grupos/preços no texto (a busca de diária precisa de formulário). título: "+tit[:60])
-              env("\n".join(out)); print("MOVIDA_OK", tit[:60])
+              if any(m in low for m in ["just a moment","attention required","challenge-platform","verify you are human","access denied"]):
+                  env("🚗 Cloudflare bloqueou o headless nesta busca. Muro que não forço.\n"+LOJA+" · "+RET+"→"+DEV+"\nVer no celular: "+link); raise SystemExit
+              precos=[float(x.replace(".","").replace(",",".")) for x in re.findall(r"R\$\s?(\d{2,4}[.,]\d{2})", txt)]
+              if precos:
+                  mn=min(precos); status="🟢" if (not TETO or mn<=float(TETO.replace(",","."))) else "🔴"
+                  env(status+" <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nMenor: <b>R$ "+("%.2f"%mn)+"</b>"+((" · teto R$ "+TETO) if TETO else "")+"\n"+link)
+              else:
+                  env("🚗 "+LOJA+" · "+RET+"→"+DEV+"\nSem preço legível na página (layout). Ver no celular: "+link)
+              print("MOVIDA2_OK",hit,len(precos))
           except SystemExit: pass
           except Exception as e:
               env("🚗 movida falhou: "+str(e)[:150])
