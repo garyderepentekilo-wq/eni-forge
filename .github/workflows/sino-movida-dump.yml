@@ -1,0 +1,55 @@
+name: ENI Movida Dump
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id: {required: true, type: string}
+permissions: {contents: read}
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          pip install -q playwright
+          python3 -m playwright install --with-deps chromium
+      - env:
+          TG_TOKEN: "${{ secrets.TELEGRAM_TOKEN }}"
+          TG_CHAT: "${{ inputs.chat_id }}"
+        run: |
+          python3 <<'PYEOF'
+          import os, json, urllib.request
+          from playwright.sync_api import sync_playwright
+          CHAT=os.environ["TG_CHAT"]; TOK=os.environ["TG_TOKEN"]
+          def env(t):
+              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML","disable_web_page_preview":True}).encode(),headers={"Content-Type":"application/json"}),timeout=10)
+          try:
+              with sync_playwright() as p:
+                  b=p.chromium.launch(headless=True,args=["--no-sandbox","--headless=new"])
+                  c=b.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",locale="pt-BR",viewport={"width":1280,"height":900})
+                  c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
+                  pg=c.new_page()
+                  pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
+                  pg.wait_for_timeout(12000)
+                  # dump de todos os inputs
+                  inputs=pg.evaluate("""() => {
+                      return Array.from(document.querySelectorAll('input,button,[role=button],a')).map(e => ({
+                          tag: e.tagName,
+                          id: e.id || '',
+                          cls: (e.className||'').toString().slice(0,60),
+                          ph: e.placeholder || '',
+                          txt: (e.textContent||'').slice(0,40),
+                          type: e.type || '',
+                          name: e.name || '',
+                          vis: e.offsetWidth>0 && e.offsetHeight>0
+                      })).filter(e => e.vis && (e.tag==='INPUT' || e.tag==='BUTTON' || e.txt.toLowerCase().includes('buscar') || e.ph.toLowerCase().includes('local') || e.ph.toLowerCase().includes('data')));
+                  }""")
+                  b.close()
+              lines=["🔍 <b>Inputs visíveis:</b>"]
+              for i in inputs[:20]:
+                  lines.append(f"• <{i['tag']}> id={i['id']} ph={i['ph']} txt={i['txt']} type={i['type']} name={i['name']}")
+              env("\n".join(lines))
+              print("DUMP_OK",len(inputs))
+          except Exception as e:
+              env("❌ dump: "+str(e)[:200])
+
+          PYEOF
