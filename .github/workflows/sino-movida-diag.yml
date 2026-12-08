@@ -1,0 +1,59 @@
+name: ENI Movida Diag
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id: {required: true, type: string}
+permissions: {contents: read}
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          pip install -q playwright
+          python3 -m playwright install --with-deps chromium
+      - env:
+          TG_TOKEN: "${{ secrets.TELEGRAM_TOKEN }}"
+          TG_CHAT: "${{ inputs.chat_id }}"
+        run: |
+          python3 <<'PYEOF'
+          import os, json, urllib.request
+          from playwright.sync_api import sync_playwright
+          CHAT=os.environ["TG_CHAT"]; TOK=os.environ["TG_TOKEN"]
+          def env(t):
+              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML","disable_web_page_preview":True}).encode(),headers={"Content-Type":"application/json"}),timeout=20)
+          captured=[]
+          def handle_response(response):
+              url=response.url
+              if any(k in url for k in ["movida","api","search","reservation","price","car","group","booking","quote","rate","availability"]):
+                  try:
+                      body=response.text()[:800]
+                  except: body=""
+                  captured.append(f"• {response.request.method} {response.status} {url[:100]}\n  {body[:200]}")
+          try:
+              with sync_playwright() as p:
+                  b=p.chromium.launch(headless=True,args=["--no-sandbox","--headless=new"])
+                  c=b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",locale="pt-BR",viewport={"width":412,"height":915})
+                  c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
+                  pg=c.new_page()
+                  pg.on("response",handle_response)
+                  pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
+                  pg.wait_for_timeout(10000)
+                  try:
+                      pg.locator("input").first.click(); pg.wait_for_timeout(500)
+                      pg.locator("input").first.fill("Osasco"); pg.wait_for_timeout(2000)
+                      try: pg.locator("[role='listbox'] li").first.click(timeout=3000)
+                      except: pg.keyboard.press("Enter")
+                      pg.wait_for_timeout(3000)
+                  except Exception as e: print("form:",e)
+                  pg.wait_for_timeout(5000)
+                  b.close()
+              if captured:
+                  env("🔍 <b>APIs interceptadas ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:12]))
+              else:
+                  env("🔍 Nenhum endpoint capturado. Site pode usar GraphQL/WebSockets.")
+              print("DIAG_OK",len(captured))
+          except Exception as e:
+              env("❌ diag: "+str(e)[:200])
+
+          PYEOF
