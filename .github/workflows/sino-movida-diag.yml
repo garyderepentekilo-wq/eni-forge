@@ -22,54 +22,27 @@ jobs:
           CHAT=os.environ["TG_CHAT"]; TOK=os.environ["TG_TOKEN"]
           def env(t):
               urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML","disable_web_page_preview":True}).encode(),headers={"Content-Type":"application/json"}),timeout=10)
-          captured=[]
-          def handle_response(response):
-              url=response.url
-              if response.request.resource_type in ["xhr","fetch"]:
-                  try: body=response.text()[:500]
-                  except: body=""
-                  captured.append(f"• {response.request.method} {response.status} {url[:100]}\n  {body[:200]}")
           try:
               with sync_playwright() as p:
                   b=p.chromium.launch(headless=True,args=["--no-sandbox","--headless=new"])
                   c=b.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",locale="pt-BR",viewport={"width":1280,"height":900})
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
                   pg=c.new_page()
-                  pg.on("response",handle_response)
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
                   pg.wait_for_timeout(10000)
-                  # digitação real com keyboard.type
-                  try:
-                      inp=pg.locator("#search-engine-v2-mobile,input[placeholder*=Local]").first
-                      inp.click()
-                      inp.type("Osasco",delay=100)
-                      pg.wait_for_timeout(3000)
-                      try: pg.locator("li,[role=option]").first.click(timeout=3000)
-                      except: pg.keyboard.press("Enter")
-                  except Exception as e: print("type err:",str(e)[:100])
-                  pg.wait_for_timeout(5000)
-                  # datas
-                  try:
-                      d1=pg.locator("input[placeholder*=Data]").first
-                      d1.click()
-                      pg.keyboard.type("23122026")
-                      pg.wait_for_timeout(1000)
-                      d2=pg.locator("input[placeholder*=Data]").nth(1)
-                      d2.click()
-                      pg.keyboard.type("26122026")
-                  except Exception as e: print("date err:",str(e)[:100])
-                  pg.wait_for_timeout(3000)
-                  # buscar
-                  try: pg.locator("button:has-text('Buscar')").first.click()
-                  except: pass
-                  pg.wait_for_timeout(10000)
+                  # dump de todos os inputs
+                  inputs=pg.evaluate("""() => {
+                      return Array.from(document.querySelectorAll('input,button')).map(e => ({
+                          tag:e.tagName, id:e.id, name:e.name, type:e.type,
+                          ph:e.placeholder, cls:e.className, txt:e.textContent?.slice(0,30),
+                          vis:e.offsetWidth>0 && e.offsetHeight>0
+                      })).filter(e => e.vis || e.id || e.ph);
+                  }""")
                   b.close()
-              if captured:
-                  env("🔍 <b>XHR ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:12]))
-              else:
-                  env("🔍 Nenhum XHR capturado.")
-              print("DIAG4_OK",len(captured))
+              lines=[f"• {i['tag']} id={i['id']} name={i['name']} type={i['type']} ph={i['ph']} cls={i['cls'][:40]} vis={i['vis']}" for i in inputs[:20]]
+              env("🔍 <b>Inputs ("+str(len(inputs))+"):</b>\n\n"+"\n".join(lines))
+              print("DIAG5_OK",len(inputs))
           except Exception as e:
-              env("❌ diag4: "+str(e)[:200])
+              env("❌ diag5: "+str(e)[:200])
 
           PYEOF
