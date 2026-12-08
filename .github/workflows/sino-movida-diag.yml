@@ -25,10 +25,10 @@ jobs:
           captured=[]
           def handle_response(response):
               url=response.url
-              if any(k in url for k in [".js",".css",".png",".jpg",".svg",".ico","google","facebook","analytics","hotjar","gtm"]): return
-              try: body=response.text()[:400]
-              except: body=""
-              captured.append(f"• {response.request.method} {response.status} {url[:100]}\n  {body[:200]}")
+              if response.request.resource_type in ["xhr","fetch"]:
+                  try: body=response.text()[:500]
+                  except: body=""
+                  captured.append(f"• {response.request.method} {response.status} {url[:100]}\n  {body[:200]}")
           try:
               with sync_playwright() as p:
                   b=p.chromium.launch(headless=True,args=["--no-sandbox","--headless=new"])
@@ -37,41 +37,39 @@ jobs:
                   pg=c.new_page()
                   pg.on("response",handle_response)
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
-                  pg.wait_for_timeout(12000)
-                  # digita tecla por tecla (real)
+                  pg.wait_for_timeout(10000)
+                  # digitação real com keyboard.type
                   try:
-                      loc=pg.locator("#search-engine-v2-mobile, input[placeholder*='Local'], input[placeholder*='local']").first
-                      loc.click(force=True); pg.wait_for_timeout(500)
-                      loc.type("Osasco", delay=100); pg.wait_for_timeout(3000)
-                      # seleciona sugestão
-                      try:
-                          pg.locator("li, [role='option']").first.click(timeout=3000)
-                      except:
-                          pg.keyboard.press("Enter")
-                      pg.wait_for_timeout(2000)
-                  except Exception as e: print("loc:",str(e)[:80])
+                      inp=pg.locator("#search-engine-v2-mobile,input[placeholder*=Local]").first
+                      inp.click()
+                      inp.type("Osasco",delay=100)
+                      pg.wait_for_timeout(3000)
+                      try: pg.locator("li,[role=option]").first.click(timeout=3000)
+                      except: pg.keyboard.press("Enter")
+                  except Exception as e: print("type err:",str(e)[:100])
+                  pg.wait_for_timeout(5000)
                   # datas
                   try:
-                      d1=pg.locator("input[type='date'], input[placeholder*='Data'], input[name*='date']").first
-                      d1.click(force=True); pg.wait_for_timeout(500)
-                      d1.type("23122026", delay=50); pg.wait_for_timeout(1000)
-                      d2=pg.locator("input[type='date'], input[placeholder*='Data'], input[name*='date']").nth(1)
-                      d2.click(force=True); pg.wait_for_timeout(500)
-                      d2.type("26122026", delay=50); pg.wait_for_timeout(1000)
-                  except Exception as e: print("data:",str(e)[:80])
-                  pg.wait_for_timeout(2000)
+                      d1=pg.locator("input[placeholder*=Data]").first
+                      d1.click()
+                      pg.keyboard.type("23122026")
+                      pg.wait_for_timeout(1000)
+                      d2=pg.locator("input[placeholder*=Data]").nth(1)
+                      d2.click()
+                      pg.keyboard.type("26122026")
+                  except Exception as e: print("date err:",str(e)[:100])
+                  pg.wait_for_timeout(3000)
                   # buscar
-                  try:
-                      pg.locator("button:has-text('Buscar')").first.click(force=True)
+                  try: pg.locator("button:has-text('Buscar')").first.click()
                   except: pass
-                  pg.wait_for_timeout(15000)
+                  pg.wait_for_timeout(10000)
                   b.close()
               if captured:
-                  env("🔍 <b>Reqs ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:15]))
+                  env("🔍 <b>XHR ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:12]))
               else:
-                  env("🔍 Nenhuma req relevante capturada.")
-              print("DIAG6_OK",len(captured))
+                  env("🔍 Nenhum XHR capturado.")
+              print("DIAG4_OK",len(captured))
           except Exception as e:
-              env("❌ diag6: "+str(e)[:200])
+              env("❌ diag4: "+str(e)[:200])
 
           PYEOF
