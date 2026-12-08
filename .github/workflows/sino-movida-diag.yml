@@ -33,40 +33,46 @@ jobs:
           try:
               with sync_playwright() as p:
                   b=p.chromium.launch(headless=True,args=["--no-sandbox","--headless=new"])
-                  c=b.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",locale="pt-BR",viewport={"width":1280,"height":900})
+                  c=b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",locale="pt-BR",viewport={"width":412,"height":915})
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
                   pg=c.new_page()
                   pg.on("response",handle_response)
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
                   pg.wait_for_timeout(12000)
-                  # clica no input e digita tecla por tecla (Angular reage)
+                  # JS puro: remove readonly, foca, insere texto
+                  js_fill="""(text) => {
+                      const inp = document.querySelector('#search-engine-v2-mobile, input[placeholder*=Local], input[placeholder*=local]');
+                      if(!inp) return 'no input';
+                      inp.removeAttribute('readonly');
+                      inp.focus();
+                      // usa execCommand pra disparar listeners do Angular
+                      document.execCommand('insertText', false, text);
+                      inp.dispatchEvent(new Event('input',{bubbles:true}));
+                      inp.dispatchEvent(new Event('change',{bubbles:true}));
+                      return 'filled: '+inp.value;
+                  }"""
+                  res=pg.evaluate(js_fill, "Osasco")
+                  print("fill result:",res)
+                  pg.wait_for_timeout(3000)
+                  # clica sugestão via JS
                   try:
-                      loc=pg.locator("#search-engine-v2-mobile, input[placeholder*=Local]").first
-                      loc.click(); pg.wait_for_timeout(500)
-                      loc.type("Osasco", delay=100)
-                      pg.wait_for_timeout(3000)
-                      # clica primeira sugestão
-                      try:
-                          pg.locator("li, [role=option]").first.click(timeout=3000)
-                      except:
-                          pg.keyboard.press("Enter")
-                      pg.wait_for_timeout(2000)
-                  except Exception as e: print("type err:",str(e)[:80])
-                  # datas via keyboard também
-                  try:
-                      dret=pg.locator("input[placeholder*=Data]").first
-                      dret.click(); pg.wait_for_timeout(500)
-                      dret.fill("23/12/2026"); pg.wait_for_timeout(1000)
+                      pg.evaluate("() => { const li=document.querySelector('li,[role=option]'); if(li) li.click(); }")
                   except: pass
-                  try:
-                      ddev=pg.locator("input[placeholder*=Data]").nth(1)
-                      ddev.click(); pg.wait_for_timeout(500)
-                      ddev.fill("26/12/2026"); pg.wait_for_timeout(1000)
-                  except: pass
+                  pg.wait_for_timeout(2000)
+                  # datas
+                  js_dates="""(args) => {
+                      const ins=document.querySelectorAll('input[placeholder*=Data], input[type=date]');
+                      let r='';
+                      if(ins[0]){ins[0].removeAttribute('readonly');ins[0].focus();document.execCommand('insertText',false,args.ret);ins[0].dispatchEvent(new Event('input',{bubbles:true}));r+='ret ok ';}
+                      if(ins[1]){ins[1].removeAttribute('readonly');ins[1].focus();document.execCommand('insertText',false,args.dev);ins[1].dispatchEvent(new Event('input',{bubbles:true}));r+='dev ok';}
+                      return r;
+                  }"""
+                  res2=pg.evaluate(js_dates, {"ret":"23/12/2026","dev":"26/12/2026"})
+                  print("dates result:",res2)
                   pg.wait_for_timeout(2000)
                   # buscar
                   try:
-                      pg.locator("button:has-text('Buscar')").first.click()
+                      pg.evaluate("() => { const btn=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Buscar')); if(btn) btn.click(); }")
                   except: pass
                   pg.wait_for_timeout(15000)
                   b.close()
@@ -74,8 +80,8 @@ jobs:
                   env("🔍 <b>APIs ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:12]))
               else:
                   env("🔍 Nenhum endpoint capturado.")
-              print("DIAG4_OK",len(captured))
+              print("DIAG5_OK",len(captured))
           except Exception as e:
-              env("❌ diag4: "+str(e)[:200])
+              env("❌ diag5: "+str(e)[:200])
 
           PYEOF
