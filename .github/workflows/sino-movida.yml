@@ -25,39 +25,64 @@ jobs:
           TETO: "${{ inputs.teto }}"
         run: |
           python3 <<'PYEOF'
-          import os, re, json, unicodedata, urllib.request, urllib.parse
+          import os, re, json, unicodedata, urllib.request
           from playwright.sync_api import sync_playwright
           CHAT=os.environ["TG_CHAT"]; TOK=os.environ["TG_TOKEN"]
           LOJA=os.environ["LOJA"]; RET=os.environ["RET"]; DEV=os.environ["DEV"]; TETO=os.environ["TETO"]
           REAIS=["cotia granja viana","granja viana","barueri alphaville","alphaville","osasco","congonhas","campo belo","bela vista","consolacao","barra funda","tiete","caninde","brooklin","santo amaro","interlagos","itaim bibi","vila nova conceicao","vila mariana","saude","pinheiros","butanta","vila leopoldina","tatuape","itaquera","aricanduva","vila california","penha","tucuruvi","joao dias","guarulhos"]
           def norm(s): return " ".join(unicodedata.normalize("NFKD",str(s)).encode("ascii","ignore").decode().lower().replace("-"," ").split())
           def env(t):
-              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML"}).encode(),headers={"Content-Type":"application/json"}),timeout=20)
+              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML","disable_web_page_preview":True}).encode(),headers={"Content-Type":"application/json"}),timeout=20)
           n=norm(LOJA)
           hit=next((k for k in REAIS if k==n or k in n or n in k), None)
           if not hit:
               env("🚗 não há loja Movida em \""+LOJA+"\". Só lojas reais (ex: Osasco, Cotia Granja Viana, Alphaville, Congonhas, Tatuapé, Pinheiros)."); raise SystemExit
-          params={"pickupLocation":LOJA,"dropoffLocation":LOJA,"pickupDate":RET,"dropoffDate":DEV,"pickupTime":"10:00","dropoffTime":"10:00"}
-          link="https://www.movida.com.br/aluguel-de-carros?"+urllib.parse.urlencode(params)
+          link="https://www.movida.com.br/aluguel"
           try:
               with sync_playwright() as p:
                   b=p.chromium.launch(headless=True,args=["--no-sandbox","--disable-blink-features=AutomationControlled","--headless=new"])
                   c=b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",locale="pt-BR",viewport={"width":412,"height":915})
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
-                  pg=c.new_page(); pg.goto(link,timeout=60000); pg.wait_for_timeout(12000)
-                  tit=pg.title(); txt=pg.evaluate("()=>document.body.innerText"); b.close()
-              low=(tit+" "+txt).lower()
-              if any(m in low for m in ["just a moment","attention required","challenge-platform","verify you are human","access denied"]):
-                  env("🚗 Cloudflare bloqueou o headless nesta busca. Muro que não forço.\n"+LOJA+" · "+RET+"→"+DEV+"\nVer no celular: "+link); raise SystemExit
+                  pg=c.new_page()
+                  pg.goto(link,timeout=60000)
+                  pg.wait_for_timeout(8000)
+                  tit=pg.title(); low=(tit+" "+pg.evaluate("()=>document.body.innerText")).lower()
+                  if any(m in low for m in ["just a moment","attention required","challenge-platform","verify you are human","access denied"]):
+                      b.close()
+                      env("🚗 Cloudflare bloqueou. Muro que não forço.\n<b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nAbre no celular: "+link); raise SystemExit
+                  try:
+                      loc=pg.locator("input[placeholder*='Local'], input[placeholder*='local'], input[name*='pickup'], input[name*='local']").first
+                      loc.click(); pg.wait_for_timeout(500)
+                      loc.fill(LOJA); pg.wait_for_timeout(1500)
+                      try:
+                          sug=pg.locator("text="+LOJA).first; sug.click(timeout=2000)
+                      except: pass
+                  except Exception as e: print("loc err:",e)
+                  try:
+                      dret=pg.locator("input[type='date'], input[placeholder*='Data'], input[name*='date']").first
+                      dret.click(); pg.wait_for_timeout(500); dret.fill(RET); pg.wait_for_timeout(500)
+                  except: pass
+                  try:
+                      ddev=pg.locator("input[type='date'], input[placeholder*='Data'], input[name*='date']").nth(1)
+                      ddev.click(); pg.wait_for_timeout(500); ddev.fill(DEV); pg.wait_for_timeout(500)
+                  except: pass
+                  try:
+                      btn=pg.locator("button:has-text('Buscar'), button:has-text('buscar')").first
+                      btn.click(); pg.wait_for_timeout(15000)
+                  except: pass
+                  txt=pg.evaluate("()=>document.body.innerText"); b.close()
+              low2=txt.lower()
               precos=[float(x.replace(".","").replace(",",".")) for x in re.findall(r"R\$\s?(\d{2,4}[.,]\d{2})", txt)]
               if precos:
                   mn=min(precos); status="🟢" if (not TETO or mn<=float(TETO.replace(",","."))) else "🔴"
                   env(status+" <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nMenor: <b>R$ "+("%.2f"%mn)+"</b>"+((" · teto R$ "+TETO) if TETO else "")+"\n"+link)
+              elif "escolha o" in low2 or "grupo" in low2 or "diária" in low2:
+                  env("🚗 <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nResultados carregaram mas sem preço legível (SPA).\nAbre no celular: "+link)
               else:
-                  env("🚗 "+LOJA+" · "+RET+"→"+DEV+"\nSem preço legível na página (layout). Ver no celular: "+link)
-              print("MOVIDA2_OK",hit,len(precos))
+                  env("🚗 <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nSem preço legível.\nAbre no celular: "+link)
+              print("MOVIDA3_OK",hit,len(precos),"tit:",tit[:40])
           except SystemExit: pass
           except Exception as e:
-              env("🚗 movida falhou: "+str(e)[:150])
+              env("🚗 movida falhou: "+str(e)[:150]+"\nLink: "+link)
 
           PYEOF
