@@ -33,13 +33,6 @@ jobs:
           def norm(s): return " ".join(unicodedata.normalize("NFKD",str(s)).encode("ascii","ignore").decode().lower().replace("-"," ").split())
           def env(t):
               urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML","disable_web_page_preview":True}).encode(),headers={"Content-Type":"application/json"}),timeout=10)
-          captured=[]
-          def handle_response(r):
-              u=r.url
-              if any(k in u for k in ["/api/","/search","/reservation","/price","/car","/group","/booking","/quote","/rate","/availability"]):
-                  try: b=r.text()[:400]
-                  except: b=""
-                  captured.append(f"• {r.request.method} {r.status} {u[:100]}\n  {b[:200]}")
           n=norm(LOJA)
           hit=next((k for k in REAIS if k==n or k in n or n in k), None)
           if not hit:
@@ -51,34 +44,22 @@ jobs:
                   c=b.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",locale="pt-BR",viewport={"width":1280,"height":900})
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
                   pg=c.new_page()
-                  pg.on("response",handle_response)
                   pg.goto(link,timeout=60000)
                   pg.wait_for_timeout(10000)
                   tit=pg.title()
                   low=(tit+" "+pg.evaluate("()=>document.body.innerText")).lower()
                   if any(m in low for m in ["just a moment","attention required","challenge-platform"]):
                       b.close(); env("🚗 Cloudflare bloqueou.\n<b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nAbre no celular: "+link); raise SystemExit
-                  # digita local com teclado real
-                  try:
-                      pg.locator("#search-engine-v2-mobile,input[placeholder*=Local],input[placeholder*=local]").first.click()
-                      pg.wait_for_timeout(500)
-                      pg.keyboard.type(LOJA, delay=80)
-                      pg.wait_for_timeout(2000)
-                      pg.keyboard.press("ArrowDown")
-                      pg.keyboard.press("Enter")
-                  except Exception as e: print("loc:",str(e)[:80])
+                  js1="const inp=document.querySelector('#search-engine-v2-mobile,input[placeholder*=Local],input[placeholder*=local]');if(!inp)return;inp.removeAttribute('readonly');inp.value='"+LOJA+"';inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));"
+                  pg.evaluate(js1)
+                  pg.wait_for_timeout(3000)
+                  try: pg.evaluate("const li=document.querySelector('li,[role=option],[role=listbox]>*');if(li)li.click();")
+                  except: pass
                   pg.wait_for_timeout(2000)
-                  # datas: clicar e digitar
-                  try:
-                      dinputs=pg.locator("input[type=date],input[placeholder*=Data],input[name*=date]")
-                      dinputs.first.click(); pg.wait_for_timeout(500); pg.keyboard.type(RET, delay=50)
-                      pg.wait_for_timeout(500)
-                      dinputs.nth(1).click(); pg.wait_for_timeout(500); pg.keyboard.type(DEV, delay=50)
-                  except Exception as e: print("data:",str(e)[:80])
-                  pg.wait_for_timeout(1500)
-                  # buscar
-                  try:
-                      pg.locator("button:has-text('Buscar')").first.click()
+                  js2="const inputs=document.querySelectorAll('input[type=date],input[placeholder*=Data],input[name*=date]');if(inputs[0]){inputs[0].removeAttribute('readonly');inputs[0].value='"+RET+"';inputs[0].dispatchEvent(new Event('input',{bubbles:true}));inputs[0].dispatchEvent(new Event('change',{bubbles:true}));}if(inputs[1]){inputs[1].removeAttribute('readonly');inputs[1].value='"+DEV+"';inputs[1].dispatchEvent(new Event('input',{bubbles:true}));inputs[1].dispatchEvent(new Event('change',{bubbles:true}));}"
+                  pg.evaluate(js2)
+                  pg.wait_for_timeout(2000)
+                  try: pg.evaluate("const btn=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Buscar'));if(btn)btn.click();")
                   except: pass
                   pg.wait_for_timeout(15000)
                   txt=pg.evaluate("()=>document.body.innerText"); b.close()
@@ -87,12 +68,9 @@ jobs:
               if precos:
                   mn=min(precos); status="🟢" if (not TETO or mn<=float(TETO.replace(",","."))) else "🔴"
                   env(status+" <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nMenor: <b>R$ "+("%.2f"%mn)+"</b>"+((" · teto R$ "+TETO) if TETO else "")+"\n"+link)
-              elif captured:
-                  apis="\n".join(captured[:6])
-                  env("🚗 <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\n🔍 APIs capturadas:\n"+apis+"\nLink: "+link)
               else:
                   env("🚗 <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nSem preço legível.\nAbre no celular: "+link)
-              print("MOVIDA6_OK",hit,len(precos),"apis:",len(captured))
+              print("MOVIDA5_OK",hit,len(precos))
           except SystemExit: pass
           except Exception as e:
               env("🚗 movida falhou: "+str(e)[:150]+"\nLink: "+link)
