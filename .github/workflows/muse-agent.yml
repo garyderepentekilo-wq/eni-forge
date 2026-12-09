@@ -1,0 +1,60 @@
+name: Muse Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Prompt pro Muse"
+        required: true
+      chat_id:
+        description: "Telegram chat_id"
+        required: true
+      message_id:
+        description: "Telegram message_id"
+        required: true
+      model:
+        description: "muse-spark-1.3 | muse-wonder-1.0"
+        required: true
+        default: "muse-spark-1.3"
+      reasoning_effort:
+        description: "minimal | low | medium | high | xhigh"
+        required: true
+        default: "high"
+
+jobs:
+  query-muse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query Meta Muse API
+        id: muse
+        env:
+          META_API_KEY: ${{ secrets.META_API_KEY }}
+        run: |
+          RESPONSE=$(curl -s https://api.meta.ai/v1/chat/completions \
+            -H "Authorization: Bearer $META_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"model\": \"${{ github.event.inputs.model }}\",
+              \"messages\": [{\"role\": \"user\", \"content\": $(echo '${{ github.event.inputs.prompt }}' | jq -Rs .)}],
+              \"reasoning_effort\": \"${{ github.event.inputs.reasoning_effort }}\",
+              \"max_tokens\": 4096
+            }")
+          
+          CONTENT=$(echo "$RESPONSE" | jq -r '.choices[0].message.content // "Erro: resposta vazia ou falha na API"')
+          echo "content<<EOF" >> $GITHUB_OUTPUT
+          echo "$CONTENT" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: Send to Telegram via Worker
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
+        run: |
+          curl -s -X POST "$WORKER_URL/send" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $WORKER_SECRET" \
+            -d "{
+              \"chat_id\": \"${{ github.event.inputs.chat_id }}\",
+              \"text\": $(echo '${{ steps.muse.outputs.content }}' | jq -Rs .)
+            }"
