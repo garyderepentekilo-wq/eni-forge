@@ -30,15 +30,19 @@ jobs:
                   pg=c.new_page()
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
                   pg.wait_for_timeout(12000)
-                  # loga todos os inputs
-                  inputs=pg.evaluate("()=>Array.from(document.querySelectorAll('input')).map(i=>({id:i.id,name:i.name,type:i.type,placeholder:i.placeholder,readonly:i.readOnly,visible:i.offsetParent!==null,cls:i.className.substring(0,50)}))")
-                  # loga todos os buttons
-                  buttons=pg.evaluate("()=>Array.from(document.querySelectorAll('button')).map(b=>({text:b.textContent.substring(0,30),cls:b.className.substring(0,50),visible:b.offsetParent!==null}))")
+                  # loga buttons
+                  buttons=pg.evaluate("()=>Array.from(document.querySelectorAll('button')).map(b=>({text:b.textContent.substring(0,50),cls:b.className.substring(0,80),id:b.id}))")
+                  # loga body text (primeiros 1000 chars)
+                  body=pg.evaluate("()=>document.body.innerText.substring(0,1000)")
+                  # loga iframes
+                  iframes=pg.evaluate("()=>Array.from(document.querySelectorAll('iframe')).map(f=>({src:f.src,id:f.id,name:f.name}))")
+                  # loga shadow roots
+                  shadows=pg.evaluate("()=>Array.from(document.querySelectorAll('*')).filter(e=>e.shadowRoot).map(e=>e.tagName)")
                   b.close()
-              msg="INPUTS:\n"+json.dumps(inputs[:10],indent=1,ensure_ascii=False)+"\n\nBUTTONS:\n"+json.dumps(buttons[:10],indent=1,ensure_ascii=False)
+              msg="BUTTONS:\n"+json.dumps(buttons,indent=1,ensure_ascii=False)+"\n\nIFRAMES:\n"+json.dumps(iframes,indent=1)+"\n\nSHADOWS:\n"+json.dumps(shadows)+"\n\nBODY:\n"+body
               env(msg)
-              print("DIAG_OK",len(inputs),len(buttons))
+              print("DIAG2_OK",len(buttons),len(iframes),len(shadows))
           except Exception as e:
-              env("diag falhou: "+str(e)[:200])
+              env("diag2 falhou: "+str(e)[:200])
 
           PYEOF
