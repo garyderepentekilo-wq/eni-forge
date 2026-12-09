@@ -50,17 +50,35 @@ jobs:
                   low=(tit+" "+pg.evaluate("()=>document.body.innerText")).lower()
                   if any(m in low for m in ["just a moment","attention required","challenge-platform"]):
                       b.close(); env("Cloudflare bloqueou. Loja: "+LOJA+" "+RET+"->"+DEV+" Link: "+link); raise SystemExit
-                  js1="()=>{const inp=document.querySelector('#search-engine-v2-mobile,input[placeholder*=Local],input[placeholder*=local]');if(!inp)return;inp.removeAttribute('readonly');inp.value='"+LOJA+"';inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));}"
-                  pg.evaluate(js1)
-                  pg.wait_for_timeout(3000)
-                  try: pg.evaluate("()=>{const li=document.querySelector('li,[role=option],[role=listbox]>*');if(li)li.click();}")
-                  except: pass
+                  # remove readonly e preenche com fill nativo
+                  pg.evaluate("()=>{document.querySelectorAll('input[readonly]').forEach(i=>i.removeAttribute('readonly'));}")
+                  pg.wait_for_timeout(500)
+                  try:
+                      inp=pg.locator("input[placeholder*='Local'], input[placeholder*='local']").first
+                      inp.fill(LOJA)
+                      pg.wait_for_timeout(2000)
+                      # clica na sugestão
+                      try:
+                          sug=pg.locator("li, [role='option']").first
+                          sug.click(timeout=3000)
+                      except:
+                          pg.keyboard.press("Enter")
+                  except Exception as e: print("inp err:",str(e)[:80])
                   pg.wait_for_timeout(2000)
-                  js2="()=>{const inputs=document.querySelectorAll('input[type=date],input[placeholder*=Data],input[name*=date]');if(inputs[0]){inputs[0].removeAttribute('readonly');inputs[0].value='"+RET+"';inputs[0].dispatchEvent(new Event('input',{bubbles:true}));inputs[0].dispatchEvent(new Event('change',{bubbles:true}));}if(inputs[1]){inputs[1].removeAttribute('readonly');inputs[1].value='"+DEV+"';inputs[1].dispatchEvent(new Event('input',{bubbles:true}));inputs[1].dispatchEvent(new Event('change',{bubbles:true}));}}"
-                  pg.evaluate(js2)
-                  pg.wait_for_timeout(2000)
-                  try: pg.evaluate("()=>{const btn=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Buscar'));if(btn)btn.click();}")
-                  except: pass
+                  # datas
+                  try:
+                      d1=pg.locator("input[type='date'], input[placeholder*='Data']").first
+                      d1.fill(RET)
+                      pg.wait_for_timeout(500)
+                      d2=pg.locator("input[type='date'], input[placeholder*='Data']").nth(1)
+                      d2.fill(DEV)
+                  except Exception as e: print("data err:",str(e)[:80])
+                  pg.wait_for_timeout(1000)
+                  # buscar
+                  try:
+                      btn=pg.locator("button:has-text('Buscar')").first
+                      btn.click()
+                  except Exception as e: print("btn err:",str(e)[:80])
                   pg.wait_for_timeout(15000)
                   txt=pg.evaluate("()=>document.body.innerText"); b.close()
               low2=txt.lower()
@@ -73,7 +91,7 @@ jobs:
                   env(msg)
               else:
                   env(LOJA+" "+RET+"->"+DEV+" Sem preco legivel. Link: "+link)
-              print("MOVIDA7_OK",hit,len(precos))
+              print("MOVIDA8_OK",hit,len(precos))
           except SystemExit: pass
           except Exception as e:
               env("movida falhou: "+str(e)[:150]+" Link: "+link)
