@@ -32,11 +32,11 @@ jobs:
           REAIS=["cotia granja viana","granja viana","barueri alphaville","alphaville","osasco","congonhas","campo belo","bela vista","consolacao","barra funda","tiete","caninde","brooklin","santo amaro","interlagos","itaim bibi","vila nova conceicao","vila mariana","saude","pinheiros","butanta","vila leopoldina","tatuape","itaquera","aricanduva","vila california","penha","tucuruvi","joao dias","guarulhos"]
           def norm(s): return " ".join(unicodedata.normalize("NFKD",str(s)).encode("ascii","ignore").decode().lower().replace("-"," ").split())
           def env(t):
-              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML","disable_web_page_preview":True}).encode(),headers={"Content-Type":"application/json"}),timeout=10)
+              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800]}).encode(),headers={"Content-Type":"application/json"}),timeout=10)
           n=norm(LOJA)
           hit=next((k for k in REAIS if k==n or k in n or n in k), None)
           if not hit:
-              env("🚗 não há loja Movida em \""+LOJA+"\". Só lojas reais."); raise SystemExit
+              env("Loja nao encontrada: "+LOJA); raise SystemExit
           link="https://www.movida.com.br/aluguel"
           try:
               with sync_playwright() as p:
@@ -49,7 +49,7 @@ jobs:
                   tit=pg.title()
                   low=(tit+" "+pg.evaluate("()=>document.body.innerText")).lower()
                   if any(m in low for m in ["just a moment","attention required","challenge-platform"]):
-                      b.close(); env("🚗 Cloudflare bloqueou.\n<b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nAbre no celular: "+link); raise SystemExit
+                      b.close(); env("Cloudflare bloqueou. Loja: "+LOJA+" "+RET+"->"+DEV+" Link: "+link); raise SystemExit
                   js1="const inp=document.querySelector('#search-engine-v2-mobile,input[placeholder*=Local],input[placeholder*=local]');if(!inp)return;inp.removeAttribute('readonly');inp.value='"+LOJA+"';inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));"
                   pg.evaluate(js1)
                   pg.wait_for_timeout(3000)
@@ -66,13 +66,16 @@ jobs:
               low2=txt.lower()
               precos=[float(x.replace(".","").replace(",",".")) for x in re.findall(r"R\$\s?(\d{2,4}[.,]\d{2})", txt)]
               if precos:
-                  mn=min(precos); status="🟢" if (not TETO or mn<=float(TETO.replace(",","."))) else "🔴"
-                  env(status+" <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nMenor: <b>R$ "+("%.2f"%mn)+"</b>"+((" · teto R$ "+TETO) if TETO else "")+"\n"+link)
+                  mn=min(precos); status="OK" if (not TETO or mn<=float(TETO.replace(",","."))) else "CARO"
+                  msg=status+" "+LOJA+" "+RET+"->"+DEV+" Menor: R$ "+("%.2f"%mn)
+                  if TETO: msg+=" (teto R$ "+TETO+")"
+                  msg+="\n"+link
+                  env(msg)
               else:
-                  env("🚗 <b>"+LOJA+"</b> · "+RET+"→"+DEV+"\nSem preço legível.\nAbre no celular: "+link)
-              print("MOVIDA5_OK",hit,len(precos))
+                  env(LOJA+" "+RET+"->"+DEV+" Sem preco legivel. Link: "+link)
+              print("MOVIDA6_OK",hit,len(precos))
           except SystemExit: pass
           except Exception as e:
-              env("🚗 movida falhou: "+str(e)[:150]+"\nLink: "+link)
+              env("movida falhou: "+str(e)[:150]+" Link: "+link)
 
           PYEOF
