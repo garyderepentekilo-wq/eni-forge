@@ -53,10 +53,13 @@ jobs:
                   # remove readonly via JS
                   pg.evaluate("()=>{document.querySelectorAll('input[readonly]').forEach(i=>i.removeAttribute('readonly'))}")
                   pg.wait_for_timeout(500)
-                  # usa fill(force=True) pra simular keystrokes reais que o Angular detecta
+                  # clica no input com force=True pra focar
                   try:
                       loc=pg.locator("#search-engine-v2-mobile, input[placeholder*='Local'], input[placeholder*='local']").first
-                      loc.fill(LOJA, force=True)
+                      loc.click(force=True, timeout=5000)
+                      pg.wait_for_timeout(500)
+                      # digita caractere por caractere (simula usuario real)
+                      pg.keyboard.type(LOJA, delay=50)
                       pg.wait_for_timeout(3000)
                       # clica na sugestao
                       try:
@@ -65,22 +68,13 @@ jobs:
                       except: pass
                   except Exception as e: print("loc err:",str(e)[:100])
                   pg.wait_for_timeout(2000)
-                  # preenche datas
-                  try:
-                      dret=pg.locator("input[type='date'], input[placeholder*='Data'], input[name*='date']").first
-                      dret.fill(RET, force=True)
-                      pg.wait_for_timeout(500)
-                  except: pass
-                  try:
-                      ddev=pg.locator("input[type='date'], input[placeholder*='Data'], input[name*='date']").nth(1)
-                      ddev.fill(DEV, force=True)
-                      pg.wait_for_timeout(500)
-                  except: pass
+                  # preenche datas via JS + eventos
+                  pg.evaluate("(args)=>{const inputs=document.querySelectorAll('input[type=date],input[placeholder*=Data],input[name*=date]');if(inputs[0]){inputs[0].removeAttribute('readonly');inputs[0].value=args.ret;inputs[0].dispatchEvent(new Event('input',{bubbles:true}));inputs[0].dispatchEvent(new Event('change',{bubbles:true}));}if(inputs[1]){inputs[1].removeAttribute('readonly');inputs[1].value=args.dev;inputs[1].dispatchEvent(new Event('input',{bubbles:true}));inputs[1].dispatchEvent(new Event('change',{bubbles:true}));}}", {"ret":RET,"dev":DEV})
                   pg.wait_for_timeout(2000)
                   # clica buscar
                   try:
                       btn=pg.locator("button:has-text('Buscar')").first
-                      btn.click(force=True)
+                      btn.click(force=True, timeout=5000)
                       pg.wait_for_timeout(15000)
                   except: pass
                   txt=pg.evaluate("()=>document.body.innerText"); b.close()
@@ -94,7 +88,7 @@ jobs:
                   env(msg)
               else:
                   env(LOJA+" "+RET+"->"+DEV+" Sem preco legivel. Link: "+link)
-              print("MOVIDA8_OK",hit,len(precos))
+              print("MOVIDA9_OK",hit,len(precos))
           except SystemExit: pass
           except Exception as e:
               env("movida falhou: "+str(e)[:150]+" Link: "+link)
