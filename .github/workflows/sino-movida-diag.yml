@@ -7,7 +7,7 @@ permissions: {contents: read}
 jobs:
   diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - run: |
           pip install -q playwright
@@ -21,64 +21,24 @@ jobs:
           from playwright.sync_api import sync_playwright
           CHAT=os.environ["TG_CHAT"]; TOK=os.environ["TG_TOKEN"]
           def env(t):
-              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800],"parse_mode":"HTML","disable_web_page_preview":True}).encode(),headers={"Content-Type":"application/json"}),timeout=10)
-          captured=[]
-          def handle_response(response):
-              url=response.url
-              if any(k in url for k in [".js",".css",".png",".jpg",".svg",".ico","google","facebook","analytics","hotjar"]):
-                  return
-              try: body=response.text()[:400]
-              except: body=""
-              captured.append(f"• {response.request.method} {response.status} {url[:100]}\n  {body[:200]}")
+              urllib.request.urlopen(urllib.request.Request("https://api.telegram.org/bot"+TOK+"/sendMessage",data=json.dumps({"chat_id":CHAT,"text":t[:3800]}).encode(),headers={"Content-Type":"application/json"}),timeout=10)
           try:
               with sync_playwright() as p:
                   b=p.chromium.launch(headless=True,args=["--no-sandbox","--headless=new"])
-                  c=b.new_context(user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",locale="pt-BR",viewport={"width":412,"height":915})
+                  c=b.new_context(user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",locale="pt-BR",viewport={"width":1280,"height":900})
                   c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
                   pg=c.new_page()
-                  pg.on("response",handle_response)
                   pg.goto("https://www.movida.com.br/aluguel",timeout=60000)
                   pg.wait_for_timeout(12000)
-                  # nativeInputValueSetter pra Angular/React
-                  js_native="""(text) => {
-                      const inp = document.querySelector('#search-engine-v2-mobile, input[placeholder*=Local]');
-                      if(!inp) return 'no input';
-                      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                      nativeInputValueSetter.call(inp, text);
-                      inp.dispatchEvent(new Event('input', { bubbles: true }));
-                      inp.dispatchEvent(new Event('change', { bubbles: true }));
-                      return 'set: '+inp.value;
-                  }"""
-                  res=pg.evaluate(js_native, "Osasco")
-                  print("native fill:",res)
-                  pg.wait_for_timeout(3000)
-                  # sugestão
-                  try: pg.evaluate("() => { const li=document.querySelector('li,[role=option]'); if(li) li.click(); }")
-                  except: pass
-                  pg.wait_for_timeout(2000)
-                  # datas
-                  js_dates="""(args) => {
-                      const ins=document.querySelectorAll('input[placeholder*=Data], input[type=date]');
-                      const setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;
-                      let r='';
-                      if(ins[0]){setter.call(ins[0],args.ret);ins[0].dispatchEvent(new Event('input',{bubbles:true}));r+='ret ';}
-                      if(ins[1]){setter.call(ins[1],args.dev);ins[1].dispatchEvent(new Event('input',{bubbles:true}));r+='dev';}
-                      return r;
-                  }"""
-                  res2=pg.evaluate(js_dates, {"ret":"23/12/2026","dev":"26/12/2026"})
-                  print("dates:",res2)
-                  pg.wait_for_timeout(2000)
-                  # buscar
-                  try: pg.evaluate("() => { const btn=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Buscar')); if(btn) btn.click(); }")
-                  except: pass
-                  pg.wait_for_timeout(15000)
+                  # loga todos os inputs
+                  inputs=pg.evaluate("()=>Array.from(document.querySelectorAll('input')).map(i=>({id:i.id,name:i.name,type:i.type,placeholder:i.placeholder,readonly:i.readOnly,visible:i.offsetParent!==null,cls:i.className.substring(0,50)}))")
+                  # loga todos os buttons
+                  buttons=pg.evaluate("()=>Array.from(document.querySelectorAll('button')).map(b=>({text:b.textContent.substring(0,30),cls:b.className.substring(0,50),visible:b.offsetParent!==null}))")
                   b.close()
-              if captured:
-                  env("🔍 <b>APIs ("+str(len(captured))+"):</b>\n\n"+"\n".join(captured[:12]))
-              else:
-                  env("🔍 Nenhum endpoint capturado.")
-              print("DIAG6_OK",len(captured))
+              msg="INPUTS:\n"+json.dumps(inputs[:10],indent=1,ensure_ascii=False)+"\n\nBUTTONS:\n"+json.dumps(buttons[:10],indent=1,ensure_ascii=False)
+              env(msg)
+              print("DIAG_OK",len(inputs),len(buttons))
           except Exception as e:
-              env("❌ diag6: "+str(e)[:200])
+              env("diag falhou: "+str(e)[:200])
 
           PYEOF
