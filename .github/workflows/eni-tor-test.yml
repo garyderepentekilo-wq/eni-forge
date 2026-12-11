@@ -1,0 +1,47 @@
+name: ENI TOR Test 99
+
+on:
+  workflow_dispatch:
+
+jobs:
+  tor-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install TOR
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y tor curl
+          sudo systemctl start tor
+          sleep 3
+          echo "TOR instalado. Versão:"
+          tor --version
+          echo "IP normal:"
+          curl -s ifconfig.me
+          echo ""
+          echo "IP via TOR:"
+          curl -s --socks5-hostname 127.0.0.1:9050 ifconfig.me
+          echo ""
+      
+      - name: Testar API 99 sem TOR
+        run: |
+          echo "=== SEM TOR ==="
+          curl -s -w "\nHTTP:%{http_code}\n" -X POST https://api.99taxis.mobi/pEstimatePrice \
+            -H "Content-Type: application/json" \
+            -H "User-Agent: 99/Android" \
+            -d '{"from_lat":-23.5505,"from_lng":-46.6333,"to_lat":-23.5600,"to_lng":-46.6500}'
+      
+      - name: Testar API 99 com TOR
+        run: |
+          echo "=== COM TOR ==="
+          curl -s -w "\nHTTP:%{http_code}\n" --socks5-hostname 127.0.0.1:9050 \
+            -X POST https://api.99taxis.mobi/pEstimatePrice \
+            -H "Content-Type: application/json" \
+            -H "User-Agent: 99/Android" \
+            -d '{"from_lat":-23.5505,"from_lng":-46.6333,"to_lat":-23.5600,"to_lng":-46.6500}'
+      
+      - name: Testar API Binance com TOR
+        run: |
+          echo "=== BINANCE COM TOR ==="
+          curl -s -w "\nHTTP:%{http_code}\n" --socks5-hostname 127.0.0.1:9050 \
+            https://api.binance.com/api/v3/ping
