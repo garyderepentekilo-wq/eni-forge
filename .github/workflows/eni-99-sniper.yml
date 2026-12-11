@@ -1,0 +1,97 @@
+name: ENI 99 Sniper
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_lat:
+        description: 'Latitude origem'
+        required: true
+        default: '-23.5505'
+      from_lng:
+        description: 'Longitude origem'
+        required: true
+        default: '-46.6333'
+      to_lat:
+        description: 'Latitude destino'
+        required: true
+        default: '-23.5600'
+      to_lng:
+        description: 'Longitude destino'
+        required: true
+        default: '-46.6500'
+      target_price:
+        description: 'Preço alvo (R$)'
+        required: true
+        default: '15.00'
+      max_attempts:
+        description: 'Tentativas (a cada 30s)'
+        required: true
+        default: '6'
+
+jobs:
+  sniper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Install
+        run: pip install requests -q
+      - name: Sniper
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_99_BOT_TOKEN }}
+          CHAT_ID: "7758901122"
+          FL: ${{ github.event.inputs.from_lat }}
+          FNG: ${{ github.event.inputs.from_lng }}
+          TL: ${{ github.event.inputs.to_lat }}
+          TNG: ${{ github.event.inputs.to_lng }}
+          TARGET: ${{ github.event.inputs.target_price }}
+          MAX: ${{ github.event.inputs.max_attempts }}
+        run: |
+          python3 << 'PY'
+          import os,json,requests,time
+          from datetime import datetime,timezone
+          TG,CHAT=os.environ["TG_TOKEN"],os.environ["CHAT_ID"]
+          FL,FNG,TL,TNG=float(os.environ["FL"]),float(os.environ["FNG"]),float(os.environ["TL"]),float(os.environ["TNG"])
+          TARGET,MAX=float(os.environ["TARGET"]),int(os.environ["MAX"])
+          BASE="https://api.99taxis.mobi"
+          H={"Content-Type":"application/json","User-Agent":"99/Android"}
+          def tg(m):
+              try: requests.post(f"https://api.telegram.org/bot{TG}/sendMessage",json={"chat_id":CHAT,"text":m,"parse_mode":"HTML"},timeout=5)
+              except: pass
+          tg(f"🎯 <b>99 SNIPER</b>\n📍 ({FL},{FNG})→({TL},{TNG})\n💰 Alvo: R${TARGET}\n🔄 {MAX}x")
+          sniped=False; price=None
+          for i in range(1,MAX+1):
+              r=requests.post(f"{BASE}/pEstimatePrice",json={"from_lat":FL,"from_lng":FNG,"to_lat":TL,"to_lng":TNG},headers=H,timeout=10)
+              d=r.json() if r.status_code==200 else {}
+              price=None
+              if isinstance(d,dict):
+                  if "price" in d: price=float(d["price"])
+                  elif "fares" in d and isinstance(d["fares"],list):
+                      try: price=min(float(f.get("price",999)) for f in d["fares"] if "price" in f)
+                      except: pass
+              if price is None:
+                  tg(f"⚠️ #{i}: sem preço"); time.sleep(30); continue
+              print(f"#{i} R${price:.2f}")
+              if price<=TARGET:
+                  tg(f"✅ <b>ALVO!</b> R${price:.2f}\n🚗 Disparando...")
+                  r2=requests.post(f"{BASE}/pOrderCreate",json={"from_lat":FL,"from_lng":FNG,"to_lat":TL,"to_lng":TNG,"category":"pop99"},headers=H,timeout=10)
+                  if r2.status_code==200:
+                      tg(f"🚗 <b>DISPARADA!</b>\n{r2.json()}\n💰 R${price:.2f}")
+                      sniped=True
+                  else: tg(f"❌ Falha: {r2.status_code}")
+                  break
+              else:
+                  tg(f"⏳ #{i}/{MAX}\n💰 R${price:.2f} (+R${price-TARGET:.2f})")
+                  if i<MAX: time.sleep(30)
+          if not sniped: tg(f"⏹️ <b>FIM</b>\nÚltimo: R${price:.2f if price else 'N/A'}")
+          os.makedirs("docs/99-sniper",exist_ok=True)
+          with open("docs/99-sniper/latest.json","w") as f: json.dump({"ts":datetime.now(timezone.utc).isoformat(),"target":TARGET,"last":price,"sniped":sniped},f,indent=2)
+          PY
+      - name: Commit
+        run: |
+          git config user.email "eni@forge" && git config user.name "ENI"
+          git add docs/99-sniper/ || true
+          git commit -m "sniper" || true
+          git push || true
