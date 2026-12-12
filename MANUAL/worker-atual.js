@@ -17,7 +17,7 @@ async function sendTelegram(chatId, text) {
 
 async function handleRequest(request) {
   if (request.method !== 'POST') {
-    return new Response('Worker ativo. Aguardando /ligar ou /status via Telegram webhook.', { status: 200 });
+    return new Response('Worker ativo. Aguardando /ligar via Telegram webhook.', { status: 200 });
   }
   try {
     const update = await request.json();
