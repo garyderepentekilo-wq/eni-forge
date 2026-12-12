@@ -1,8 +1,8 @@
 name: ENI Bot Runner
-
-"on":
+on:
   repository_dispatch:
-    types: [start_bot]
+    types:
+      - start_bot
   workflow_dispatch:
 
 jobs:
