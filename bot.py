@@ -5,6 +5,7 @@ USER = os.getenv("IPTV_USER", "57149037")
 PASS = os.getenv("IPTV_PASS", "96636167")
 BOT = os.getenv("TELEGRAM_BOT_TOKEN")
 CHAT_ID = int(os.getenv("TELEGRAM_CHAT_ID", "7758901122"))
+START = time.time()
 
 API = f"https://api.telegram.org/bot{BOT}"
 BASE = f"{TARGET}/player_api.php?username={USER}&password={PASS}"
@@ -121,7 +122,13 @@ def main():
                     send(ghost.spawn(n))
                 elif txt == "/reset": send(reset())
                 elif txt == "/telas": send(telas())
-                elif txt.startswith("/"): send("Comandos: /ghost N  /reset  /telas  | ou digite um nome")
+                elif txt == "/status":
+                    up = int(time.time() - START)
+                    h, r = divmod(up, 3600); mm, ss = divmod(r, 60)
+                    send(f"⏳ Online há {h}h{mm}m{ss}s (GitHub Actions).")
+                elif txt == "/ligar":
+                    send("✅ Já estou rodando. Não precisa ligar de novo.")
+                elif txt.startswith("/"): send("Comandos: /ghost N  /reset  /telas  /status  | ou digite um nome")
                 else: send(build(txt))
         except KeyboardInterrupt: break
         except Exception as e: print("[ENI] erro:", e); time.sleep(3)
