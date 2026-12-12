@@ -1,31 +1,10 @@
-name: ENI Bot Runner
+name: Test
 
 "on":
-  repository_dispatch:
-    types: [start_bot]
   workflow_dispatch:
 
 jobs:
-  run-bot:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: pip install requests
-      - name: Delete Webhook
-        run: curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/deleteWebhook" -d '{"drop_pending_updates": true}'
-      - name: Run Bot
-        run: python bot.py
-        env:
-          IPTV_TARGET: ${{ secrets.IPTV_TARGET }}
-          IPTV_USER: ${{ secrets.IPTV_USER }}
-          IPTV_PASS: ${{ secrets.IPTV_PASS }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CF_WORKER_URL: ${{ secrets.CF_WORKER_URL }}
-      - name: Restore Webhook
-        if: always()
-        run: curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/setWebhook" -H "Content-Type: application/json" -d '{"url": "${{ secrets.CF_WORKER_URL }}", "drop_pending_updates": true}'
+      - run: echo "Hello World"
