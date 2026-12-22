@@ -127,7 +127,22 @@ def main():
                     h, r = divmod(up, 3600); mm, ss = divmod(r, 60)
                     send(f"⏳ Online há {h}h{mm}m{ss}s (GitHub Actions).")
                 elif txt == "/ligar":
-                    send("✅ Já estou rodando. Não precisa ligar de novo.")
+                    try:
+                        import os as _os
+                        _tok = _os.getenv("GITHUB_TOKEN") or _os.getenv("GH_PAT") or ""
+                        _repo = _os.getenv("GH_REPO", "garyderepentekilo-wq/eni-forge")
+                        if _tok:
+                            _r = requests.post(f"https://api.github.com/repos/{_repo}/dispatches",
+                                headers={"Authorization": f"token {_tok}", "Accept": "application/vnd.github+json"},
+                                json={"event_type": "start_bot"}, timeout=15)
+                            if _r.status_code in (204, 200):
+                                send("⚡ Ligando máquina… (GitHub Actions). Aguarde ~1 min e use /status.")
+                            else:
+                                send(f"⚠️ Falha ao disparar ({_r.status_code}). Tente pelo GitHub.")
+                        else:
+                            send("⚠️ Sem token GitHub (GITHUB_TOKEN/GH_PAT). Configure no repo.")
+                    except Exception as _e:
+                        send(f"⚠️ Erro ao ligar: {_e}")
                 elif txt.startswith("/"): send("Comandos: /ghost N  /reset  /telas  /status  | ou digite um nome")
                 else: send(build(txt))
         except KeyboardInterrupt: break
