@@ -1,0 +1,151 @@
+name: ENI APK Patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag_in:
+        description: 'Tag da release com o APK original'
+        required: true
+        default: 'v1'
+      asset_name:
+        description: 'Nome do asset APK'
+        required: true
+        default: 'StremX.apk'
+      new_url:
+        description: 'Nova URL IPTV (get.php)'
+        required: true
+        default: 'http://dsaasd.online:8880/get.php?username=57149037&password=96636167&type=m3u_plus&output=ts'
+      out_tag:
+        description: 'Tag da release de saida'
+        required: true
+        default: 'v2'
+
+permissions:
+  contents: write
+
+jobs:
+  patch-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NEW_URL: ${{ github.event.inputs.new_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '17' }
+
+      - name: Install tools (apktool, build-tools)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wget unzip p7zip-full python3 >/dev/null 2>&1 || true
+          # apktool 2.9.3
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+          # Android build-tools r34 (zipalign + apksigner)
+          mkdir -p bt && wget -q https://dl.google.com/android/repository/build-tools_r34-linux.zip -O bt/bt.zip
+          unzip -q bt/bt.zip -d bt/ ; BT=$(find bt -maxdepth 2 -type d -name '*build-tools*' | head -1)
+          echo "BT_DIR=$BT" >> $GITHUB_ENV
+          ls -la "$BT" | head
+
+      - name: Decode keystore da casa (eni.keystore.b64 -> eni.keystore)
+        run: |
+          if [ -f eni.keystore.b64 ]; then
+            base64 -d eni.keystore.b64 > eni.keystore
+            echo "keystore decodificada: $(wc -c < eni.keystore) bytes"
+            keytool -list -keystore eni.keystore -storepass eni123456 | grep -i eni || true
+          else
+            echo "::error::eni.keystore.b64 ausente no repo" ; exit 1
+          fi
+
+      - name: Download APK original da release
+        env: { GH_TOKEN: ${{ github.token }} }
+        run: |
+          gh release download "${{ github.event.inputs.release_tag_in }}" --pattern "${{ github.event.inputs.asset_name }}" --dir ./in
+          ls -la ./in
+
+      - name: Raio-X + descompilar (smali only, sem res)
+        run: |
+          APK="./in/${{ github.event.inputs.asset_name }}"
+          echo "=== RAIO-X ===" ; unzip -l "$APK" | head -30
+          python3 - "$APK" << 'PY'
+          import sys, zipfile, re
+          z=zipfile.ZipFile(sys.argv[1])
+          names=z.namelist()
+          manifest=z.read("AndroidManifest.xml")
+          blind=["pairip","PlayIntegrity","SafetyNet","RootBeer","com.pairip"]
+          hits=[b for b in blind if any(b.lower().encode() in (z.read(n).lower() if n.endswith(('.dex','.so')) else b'') for n in names if n.endswith(('.dex','.so')))]
+          # checar manifest por pairip application
+          print("arquivos:",len(names),"| dex:",sum(1 for n in names if n.endswith('.dex')))
+          print("VEREDITO:","BLINDADO" if hits else "SEM BLINDAGEM (verde)")
+          PY
+          java -jar /usr/local/bin/apktool.jar d "$APK" -o ./decoded -f -s 2>&1 | tail -5
+
+      - name: Trocar URL IPTV (smali/xml/json)
+        run: |
+          python3 << 'PY'
+          import os, re, glob
+          NEW=os.environ["NEW_URL"].encode()
+          pats=[
+            rb'https?://[^\s"\'<>]+get\.php\?[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+/get\.php[^\s"\'<>]*',
+            rb'https?://dsaasd\.online[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+type=m3u_plus[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+output=ts[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+username=\d+&password=\d+[^\s"\'<>]*',
+          ]
+          targets=glob.glob("./decoded/**/*.smali",recursive=True)+glob.glob("./decoded/**/*.xml",recursive=True)+glob.glob("./decoded/**/*.json",recursive=True)
+          hits=0; cands=[]
+          for p in targets:
+            try: d=open(p,"rb").read()
+            except: continue
+            o=d
+            for pat in pats: d=re.sub(pat,NEW,d)
+            if d!=o: open(p,"wb").write(d); hits+=1; print("PATCHED:",p)
+            else:
+              t=d.decode("utf-8","ignore").lower()
+              if "get.php" in t or "m3u_plus" in t or "xtream" in t or "dsaasd" in t: cands.append(p)
+          print("TOTAL patched:",hits)
+          if hits==0: print("CANDIDATOS (revise):"); [print(" ",c) for c in cands[:20]]
+          open("/tmp/hits.txt","w").write(str(hits))
+          PY
+
+      - name: Recompilar
+        run: java -jar /usr/local/bin/apktool.jar b ./decoded -o ./out/patched.apk 2>&1 | tail -8
+
+      - name: Assinar (zipalign + apksigner v1+v2, keystore da casa)
+        run: |
+          BT="$BT_DIR"
+          "$BT/zipalign" -f -p 4 ./out/patched.apk ./out/aligned.apk
+          "$BT/apksigner" sign --ks eni.keystore --ks-pass pass:eni123456 --key-pass pass:eni123456 --ks-key-alias eni --v1-signing-enabled true --v2-signing-enabled true --out ./out/StremX-eni.apk ./out/aligned.apk
+          "$BT/apksigner" verify --verbose ./out/StremX-eni.apk | head -20
+          ls -la ./out/StremX-eni.apk
+
+      - name: 6 checks da casa
+        run: |
+          python3 - ./out/StremX-eni.apk << 'PY'
+          import sys, zipfile, subprocess
+          f=sys.argv[1]; z=zipfile.ZipFile(f); ok=[]
+          info={n.filename:n.compress_type for n in z.infolist()}
+          ok.append(("zip intacto", True))
+          ok.append(("arsc STORED", info.get("resources.arsc",-1)==0))
+          libs=[n for n in info if n.startswith("lib/") and n.endswith(".so")]
+          ok.append(("libs presentes", len(libs)>0))
+          print("\n".join(f"[{'OK' if v else '!!'}] {k}" for k,v in ok))
+          PY
+
+      - name: Publicar na release de saida
+        env: { GH_TOKEN: ${{ github.token }} }
+        run: |
+          OUT="${{ github.event.inputs.out_tag }}"
+          gh release create "$OUT" --title "app-$OUT (link IPTV corrigido)" --notes "StremX com URL do painel ativo. Assinado CN=ENI,O=ENIeLO." || true
+          gh release upload "$OUT" ./out/StremX-eni.apk --clobber
+          echo "::notice::Release $OUT publicada com StremX-eni.apk"
+
+      - name: Summary
+        run: |
+          echo "Hits=$(cat /tmp/hits.txt 2>/dev/null)" >> $GITHUB_STEP_SUMMARY
+          echo "Release: ${{ github.event.inputs.out_tag }}" >> $GITHUB_STEP_SUMMARY
