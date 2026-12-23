@@ -2,6 +2,8 @@ name: ENI Fabrica StremX
 
 on:
   workflow_dispatch:
+  push:
+    branches: [forja-stremx]
 
 permissions:
   contents: write
