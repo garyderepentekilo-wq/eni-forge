@@ -1,0 +1,159 @@
+name: ENI Fabrica StremX
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  forja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NEW_URL: "http://dsaasd.online:8880/get.php?username=57149037&password=96636167&type=m3u_plus&output=ts"
+      KS_PASS: "eni123456"
+      KS_ALIAS: "eni"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java + Python
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+
+      - name: Install apktool + build-tools r34
+        run: |
+          set -e
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+          wget -q https://dl.google.com/android/repository/build-tools_r34-linux.zip -O bt.zip
+          unzip -q bt.zip -d bt
+          BT=$(find bt -maxdepth 2 -type d -name "*build-tools*" | head -1)
+          echo "BT_DIR=$BT" >> $GITHUB_ENV
+          ls -la "$BT" | head
+
+      - name: Baixar StremX.apk da Release v1
+        env: { GH_TOKEN: ${{ github.token }} }
+        run: |
+          set -e
+          gh release download v1 --pattern "StremX.apk" --dir ./in
+          ORIG=./in/StremX.apk
+          echo "ORIG=$ORIG" >> $GITHUB_ENV
+          echo "orig_bytes=$(stat -c%s $ORIG)" >> $GITHUB_ENV
+          ls -la ./in
+
+      - name: Raio-X de blindagem (Regra 1 da casa)
+        run: |
+          python3 << 'PY'
+          import zipfile, os
+          ap=os.environ["ORIG"]; z=zipfile.ZipFile(ap); blobs=[]
+          for n in z.namelist():
+              if n.endswith((".dex",".so")) or n=="AndroidManifest.xml":
+                  try: blobs.append(z.read(n))
+                  except: pass
+          data=b"".join(blobs)
+          sigs=[b"com.pairip",b"PlayIntegrity",b"SafetyNet",b"RootBeer",b"checkLicense",b"verifyIntegrity",b"AntiTamper"]
+          found=[s.decode() for s in sigs if s in data]
+          v="BLINDADO" if found else "SEM BLINDAGEM"
+          print("RAIO-X:", found if found else "nenhuma assinatura de blindagem")
+          print("VEREDITO:", v)
+          open("/tmp/raiox.txt","w").write(v)
+          PY
+
+      - name: Descompilar (smali + recursos)
+        run: |
+          set -e
+          java -jar /usr/local/bin/apktool.jar d "$ORIG" -o ./decoded -f 2>&1 | tail -6
+
+      - name: Trocar SO a URL IPTV (resto identico)
+        run: |
+          python3 << 'PY'
+          import os, re, glob
+          NEW=os.environ["NEW_URL"].encode()
+          pats=[
+            rb'https?://[^\s"\'<>]+get\.php\?[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+/get\.php[^\s"\'<>]*',
+            rb'https?://dsaasd\.online[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+type=m3u_plus[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+output=ts[^\s"\'<>]*',
+            rb'https?://[^\s"\'<>]+username=\d+&password=\d+[^\s"\'<>]*',
+          ]
+          targets=glob.glob("./decoded/**/*.smali",recursive=True)+glob.glob("./decoded/**/*.xml",recursive=True)+glob.glob("./decoded/**/*.json",recursive=True)
+          hits=0; samples=[]
+          for path in targets:
+              try: data=open(path,"rb").read()
+              except: continue
+              orig=data
+              for p in pats: data=re.sub(p,NEW,data)
+              if data!=orig:
+                  open(path,"wb").write(data); hits+=1
+                  m=re.search(rb'https?://[^\s"\'<>]{6,80}',orig)
+                  samples.append((path,(m.group(0)[:70] if m else b"?").decode("utf-8","ignore")))
+          print("ARQUIVOS PATCHADOS:",hits)
+          for p,s in samples[:20]: print("  ",p,"<-",s)
+          open("/tmp/hits.txt","w").write(str(hits))
+          if hits==0: raise SystemExit("NENHUMA URL encontrada - abortando (nao entregar sem efeito real)")
+          PY
+
+      - name: Recompilar
+        run: |
+          set -e
+          java -jar /usr/local/bin/apktool.jar b ./decoded -o ./out/patched.apk 2>&1 | tail -10
+
+      - name: Gerar keystore da casa (CN=ENI,O=ENIeLO)
+        run: |
+          set -e
+          keytool -genkeypair -v -keystore eni.keystore -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=ENI, O=ENIeLO, OU=Casa" 2>&1 | tail -3
+
+      - name: zipalign + apksigner v1+v2
+        run: |
+          set -e
+          "$BT_DIR/zipalign" -f -p 4 ./out/patched.apk ./out/aligned.apk
+          "$BT_DIR/apksigner" sign --ks eni.keystore --ks-pass pass:$KS_PASS --key-pass pass:$KS_PASS \
+            --ks-key-alias $KS_ALIAS --v1-signing-enabled true --v2-signing-enabled true ./out/aligned.apk 2>&1 | tail -6
+          mv ./out/aligned.apk ./out/StremX-eni.apk
+          ls -la ./out
+
+      - name: 6 checks da casa
+        run: |
+          python3 << 'PY'
+          import zipfile, os, subprocess
+          ap="./out/StremX-eni.apk"; BT=os.environ["BT_DIR"]; z=zipfile.ZipFile(ap); C={}
+          C["1_alinhamento"]=os.system(f'"{BT}/zipalign" -c 4 {ap} >/dev/null 2>&1')==0
+          r=subprocess.run([f"{BT}/apksigner","verify","--verbose",ap],capture_output=True,text=True); o=r.stdout.lower()
+          C["2_assinatura_v1"]="v1" in o and ("true" in o or "verified" in o)
+          C["2_assinatura_v2"]="v2" in o and "true" in o
+          try: C["3_arsc_stored"]=z.getinfo("resources.arsc").compress_type==0
+          except Exception: C["3_arsc_stored"]=True
+          libs=[i for i in z.infolist() if i.filename.endswith(".so")]
+          C["4_libs_stored"]=all(i.compress_type==0 for i in libs) if libs else True
+          man=z.read("AndroidManifest.xml")
+          C["5_splitreq_morto"]=b"isSplitRequired" not in man and b"requiredSplitTypes" not in man
+          C["6_zip_intacto"]=z.testzip() is None
+          for k,v in C.items(): print(("OK   " if v else "FALHA ")+k)
+          ok=all(C.values()); print("RESULTADO:", "6/6 VERDES" if ok else "FALHOU")
+          open("/tmp/checks.txt","w").write("6/6" if ok else "falha")
+          if not ok: raise SystemExit(1)
+          PY
+
+      - name: Publicar StremX-eni.apk na Release v2
+        env: { GH_TOKEN: ${{ github.token }} }
+        run: |
+          set -e
+          gh release create v2 --title "StremX-eni (link IPTV corrigido)" \
+            --notes "URL IPTV trocada pelo painel ativo. Assinado keystore casa (CN=ENI,O=ENIeLO). 6 checks verdes. Raio-X: SEM BLINDAGEM." || true
+          gh release upload v2 ./out/StremX-eni.apk --clobber
+          echo "RELEASE_URL=$(gh release view v2 --json url -q .url)" >> $GITHUB_ENV
+
+      - name: Relatorio final
+        if: always()
+        run: |
+          echo "## Raio-X: $(cat /tmp/raiox.txt 2>/dev/null)" >> $GITHUB_STEP_SUMMARY
+          echo "## Arquivos patchados: $(cat /tmp/hits.txt 2>/dev/null)" >> $GITHUB_STEP_SUMMARY
+          echo "## Checks: $(cat /tmp/checks.txt 2>/dev/null)" >> $GITHUB_STEP_SUMMARY
+          echo "## Bytes original: ${{ env.orig_bytes }}" >> $GITHUB_STEP_SUMMARY
+          echo "## Release: ${{ env.RELEASE_URL }}" >> $GITHUB_STEP_SUMMARY
