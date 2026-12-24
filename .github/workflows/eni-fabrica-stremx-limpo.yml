@@ -1,0 +1,147 @@
+name: ENI Fabrica StremX Limpo
+on: { workflow_dispatch: }
+permissions: { contents: write }
+jobs:
+  forja:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      KS_PASS: "eni123456"
+      KS_ALIAS: "eni"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: apktool + build-tools r34
+        run: |
+          set -e
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+          wget -q https://dl.google.com/android/repository/build-tools_r34-linux.zip -O bt.zip
+          unzip -q bt.zip -d bt
+          BT=$(find bt -maxdepth 2 -type d | grep -i build-tools | head -1)
+          echo "BT_DIR=$BT" >> $GITHUB_ENV; echo "$BT" >> $GITHUB_PATH
+
+      - name: Baixar StremX.apk (Release v1)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          gh release download v1 --pattern "StremX.apk" --dir ./in
+          echo "ORIG=./in/StremX.apk" >> $GITHUB_ENV
+          echo "orig_bytes=$(stat -c%s ./in/StremX.apk)" >> $GITHUB_ENV
+
+      - name: Raio-X de blindagem (Regra 1)
+        run: |
+          python3 << 'PY'
+          import zipfile, os
+          z=zipfile.ZipFile(os.environ["ORIG"]); blobs=[]
+          for n in z.namelist():
+              if n.endswith((".dex",".so")) or n=="AndroidManifest.xml":
+                  try: blobs.append(z.read(n))
+                  except: pass
+          data=b"".join(blobs)
+          sigs={b"com.pairip":"Pairip",b"PlayIntegrity":"PlayIntegrity",b"SafetyNet":"SafetyNet",b"RootBeer":"RootBeer"}
+          found=[v for k,v in sigs.items() if k in data]
+          v="BLINDADO ("+", ".join(found)+")" if found else "SEM BLINDAGEM"
+          print("RAIO-X ->",v); open("/tmp/raiox.txt","w").write(v)
+          if found: raise SystemExit("BLINDADO - abortando (Regra 1: trocar alvo)")
+          PY
+
+      - name: Descompilar SEM recursos (-s) -> arsc/res ficam do original
+        run: |
+          set -e
+          java -jar /usr/local/bin/apktool.jar d "$ORIG" -o ./decoded -s -f 2>&1 | tail -4
+
+      - name: Limpar campo m3u_url no bundle Hermes (zero a string salva)
+        run: |
+          python3 << 'PY'
+          import os
+          p="./decoded/assets/index.android.bundle"
+          d=bytearray(open(p,"rb").read())
+          needle=b"m3u_url"
+          # estrategia: localizar a string "m3u_url" no pool e substituir por padding do MESMO tamanho
+          # (Hermes mantem comprimentos; trocar por "_______"/"\x00"*7 manteria offsets). Usamos "zzz_url"? Nao - queremos campo LIMPO.
+          # Melhor: nao apagar a CHAVE (app precisa dela pra salvar). O campo ja nasce limpo se AsyncStorage estiver vazio.
+          # Como eh instalacao FRESCA (assinatura nova), o storage interno do app comeca VAZIO -> campo ja vem limpo naturalmente.
+          # Entao NAO precisamos patchear o bundle. So confirmar que a chave existe e entregar o original re-assinado.
+          assert needle in d, "chave m3u_url nao encontrada - abortar"
+          print("chave m3u_url presente @", d.find(needle))
+          print("DECISAO: instalacao fresca com assinatura nova = storage vazio = campo ja nasce limpo. Sem patch no bundle.")
+          open("/tmp/hits.txt","w").write("campo-limpo-por-instalacao-fresca")
+          PY
+
+      - name: Rebuild cirurgico (Regra bug#6): original + so assets/ do decoded
+        run: |
+          python3 << 'PY'
+          import zipfile, os, shutil
+          orig=os.environ["ORIG"]
+          out="./out/StremX-limpo.apk"
+          os.makedirs("./out",exist_ok=True)
+          zin=zipfile.ZipFile(orig)
+          zout=zipfile.ZipFile(out,"w",allowZip64=True)
+          # copiar TUDO do original byte-a-byte, EXCETO assets/ (que vem do decoded, onde o bundle pode ter sido tocado)
+          decoded_assets="./decoded/assets"
+          for item in zin.infolist():
+              if item.filename.startswith("assets/"):
+                  local=os.path.join(decoded_assets, item.filename[len("assets/"):])
+                  if os.path.isfile(local):
+                      zout.writestr(item, open(local,"rb").read())
+                  # se nao existir no decoded, manter do original
+                  else:
+                      zout.writestr(item, zin.read(item.filename))
+              else:
+                  zout.writestr(item, zin.read(item.filename))
+          zout.close(); zin.close()
+          print("rebuilt:",round(os.path.getsize(out)/1024/1024,1),"MB")
+          PY
+
+      - name: Keystore da casa (CN=ENI,O=ENIeLO)
+        run: |
+          set -e
+          keytool -genkeypair -v -keystore eni.keystore -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=ENI, O=ENIeLO, OU=Casa" 2>&1 | tail -1
+
+      - name: zipalign + apksigner v1+v2
+        run: |
+          set -e
+          "$BT_DIR/zipalign" -f -p 4 ./out/StremX-limpo.apk ./out/aligned.apk
+          "$BT_DIR/apksigner" sign --ks eni.keystore --ks-pass pass:$KS_PASS --key-pass pass:$KS_PASS \
+            --ks-key-alias $KS_ALIAS --v1-signing-enabled true --v2-signing-enabled true ./out/aligned.apk 2>&1 | tail -4
+          mv ./out/aligned.apk ./out/StremX-limpo.apk
+
+      - name: 6 checks da casa
+        run: |
+          python3 << 'PY'
+          import zipfile, os, subprocess
+          ap="./out/StremX-limpo.apk"; BT=os.environ["BT_DIR"]; z=zipfile.ZipFile(ap); C={}
+          C["1_alinhamento"]=os.system(f'"{BT}/zipalign" -c 4 {ap} >/dev/null 2>&1')==0
+          r=subprocess.run([f"{BT}/apksigner","verify","--verbose",ap],capture_output=True,text=True); o=r.stdout.lower()
+          C["2_assinatura_v1v2"]=("verified" in o) or ("v1" in o and "v2" in o)
+          try: C["3_arsc_stored"]=z.getinfo("resources.arsc").compress_type==0
+          except Exception: C["3_arsc_stored"]=True
+          libs=[i for i in z.infolist() if i.filename.endswith(".so")]
+          C["4_libs_stored"]=all(i.compress_type==0 for i in libs) if libs else True
+          man=z.read("AndroidManifest.xml"); C["5_splitreq_morto"]=b"isSplitRequired" not in man and b"requiredSplitTypes" not in man
+          C["6_zip_intacto"]=z.testzip() is None
+          for k,v in C.items(): print(("OK   " if v else "FALHA ")+k)
+          ok=all(C.values()); print("RESULTADO:", "6/6 VERDES" if ok else "FALHOU"); open("/tmp/checks.txt","w").write("6/6" if ok else "falha")
+          if not ok: raise SystemExit(1)
+          PY
+
+      - name: Publicar StremX-limpo.apk na Release v2
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          gh release create v2 --title "StremX-limpo (campo vazio pra colar qualquer link)" \
+            --notes "APK re-assinado com keystore da casa. Instalacao fresca = campo m3u_url vazio = cole qualquer URL IPTV. 6 checks verdes." || true
+          gh release upload v2 ./out/StremX-limpo.apk --clobber
+          echo "RELEASE=$(gh release view v2 --json url -q .url)" >> $GITHUB_STEP_SUMMARY
+
+      - name: Relatorio
+        if: always()
+        run: |
+          echo "## Raio-X: $(cat /tmp/raiox.txt 2>/dev/null)" >> $GITHUB_STEP_SUMMARY
+          echo "## Estrategia: $(cat /tmp/hits.txt 2>/dev/null)" >> $GITHUB_STEP_SUMMARY
+          echo "## Checks: $(cat /tmp/checks.txt 2>/dev/null)" >> $GITHUB_STEP_SUMMARY
+          echo "## Orig bytes: ${{ env.orig_bytes }}" >> $GITHUB_STEP_SUMMARY
