@@ -1,0 +1,43 @@
+name: ENI Diag8 StremX
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: apktool
+        run: |
+          set -e
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+      - name: Baixar + descompilar
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          gh release download v1 --pattern "StremX.apk" --dir ./in
+          java -jar /usr/local/bin/apktool.jar d ./in/StremX.apk -o ./decoded -f 2>&1 | tail -1
+      - name: Localizar modulo AsyncStorage + uso de m3u_url
+        run: |
+          python3 - << 'PY'
+          import re
+          b=open("./decoded/assets/index.android.bundle","rb").read().decode("utf-8","ignore")
+          # 1) todas ocorrencias de m3u_url com contexto
+          print("########## m3u_url ocorrencias (ctx 160) ##########")
+          for m in re.finditer("m3u_url", b):
+              print(repr(b[max(0,m.start()-160):m.end()+160]))
+          # 2) NativeModules.RNCAsyncStorage / RCTAsyncStorage
+          print("\n########## RNCAsyncStorage / NativeModules refs ##########")
+          for kw in ["NativeModules.RNCAsyncStorage","RNCAsyncStorage","RCTAsyncStorage","getItem","multiGet"]:
+              idx=b.find(kw)
+              print(kw,"first@",idx, repr(b[max(0,idx-40):idx+80]) if idx!=-1 else "")
+          # 3) trecho em torno do primeiro getItem real (modulo)
+          gi=[m.start() for m in re.finditer(r"\.getItem\s*\(", b)]
+          print("\n########## primeiros .getItem( ({} total) ##########".format(len(gi)))
+          for p in gi[:6]:
+              print(repr(b[max(0,p-80):p+120]))
+          PY
