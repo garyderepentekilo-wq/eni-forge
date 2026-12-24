@@ -1,0 +1,19 @@
+name: ENI Diag3 StremX
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Baixar config remota do StreamX
+        run: |
+          echo "########## config.json REMOTO ##########"
+          curl -sL "https://raw.githubusercontent.com/locutor-million/streamx-config/main/config.json" -o /tmp/cfg.json
+          echo "bytes: $(stat -c%s /tmp/cfg.json)"
+          cat /tmp/cfg.json | head -c 6000
+          echo ""
+          echo "########## GREP dsaasd/get.php/m3u/url/server no config ##########"
+          grep -aoE ".{0,60}(dsaasd|get\.php|m3u|output=ts|username|password|server|url|host|playlist|panel).{0,80}" /tmp/cfg.json | head -40
+          echo "########## todas as URLs no config ##########"
+          grep -aoE "https?://[a-zA-Z0-9._:/?=&%+-]{6,200}" /tmp/cfg.json | sort -u | head -60
