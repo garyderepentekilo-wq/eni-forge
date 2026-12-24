@@ -1,0 +1,46 @@
+name: ENI Diag7 StremX
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: apktool
+        run: |
+          set -e
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+      - name: Baixar + descompilar
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          gh release download v1 --pattern "StremX.apk" --dir ./in
+          java -jar /usr/local/bin/apktool.jar d ./in/StremX.apk -o ./decoded -f 2>&1 | tail -1
+      - name: Modulo AsyncStorage + chave + handler salvar
+        run: |
+          python3 - << 'PY'
+          import re
+          b=open("./decoded/assets/index.android.bundle","rb").read().decode("utf-8","ignore")
+          # 1) achar RNCAsyncStorage e o modulo em torno
+          i=b.find("RNCAsyncStorage")
+          print("########## 800 chars em torno de RNCAsyncStorage ##########")
+          print(b[max(0,i-400):i+400])
+          # 2) todas as ocorrencias de AsyncStorage com contexto curto
+          print("\n########## ocorrencias AsyncStorage (ctx 120) ##########")
+          for m in re.finditer("AsyncStorage", b):
+              print(repr(b[max(0,m.start()-60):m.end()+60]))
+          # 3) 4000 chars DEPOIS de 'Cole a URL' (handler salvar / validacao URL)
+          j=b.find("Cole a URL")
+          print("\n########## 4000 chars DEPOIS de Cole a URL ##########")
+          print(b[j:j+4000])
+          # 4) chaves literais perto de set/get (padrao "@xxx" ou "STREM"/"STREAM"/"IPTV")
+          print("\n########## literais chave candidatas ##########")
+          for kw in ["@strem","@stream","@iptv","@m3u","@url","@server","@lista","STREM_","STREAM_","IPTV_","M3U_","URL_","SERVER_"]:
+              idx=b.lower().find(kw.lower())
+              if idx!=-1: print(kw,"->",repr(b[max(0,idx-30):idx+50]))
+          PY
