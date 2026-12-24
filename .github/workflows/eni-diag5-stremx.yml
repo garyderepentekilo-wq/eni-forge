@@ -1,0 +1,39 @@
+name: ENI Diag5 StremX
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: apktool
+        run: |
+          set -e
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+      - name: Baixar + descompilar
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          gh release download v1 --pattern "StremX.apk" --dir ./in
+          java -jar /usr/local/bin/apktool.jar d ./in/StremX.apk -o ./decoded -f 2>&1 | tail -1
+      - name: Caçar chave de storage da URL
+        run: |
+          B=./decoded/assets/index.android.bundle
+          echo "########## 600 chars ANTES de 'Cole a URL' ##########"
+          python3 - << 'PY'
+          import re
+          b=open("./decoded/assets/index.android.bundle","rb").read().decode("utf-8","ignore")
+          i=b.find("Cole a URL")
+          print(b[max(0,i-600):i+400])
+          PY
+          echo "########## padroes de chave perto de getItem/setItem (storage) ##########"
+          grep -aoE ".{0,30}getItem\([^)]{0,40}\).{0,20}" "$B" | head -20
+          echo "---setItem---"
+          grep -aoE ".{0,20}setItem\([^)]{0,60}\)" "$B" | head -20
+          echo "########## strings 'm3u'/'xtream'/'lista'/'url' como chave potencial ##########"
+          grep -aoE "[\"'][A-Za-z0-9_@:-]{2,30}(m3u|M3U|xtream|XTREAM|lista|LISTA|url|URL|server|SERVER|iptv|IPTV)[A-Za-z0-9_@:-]{0,20}[\"']" "$B" | sort -u | head -40
