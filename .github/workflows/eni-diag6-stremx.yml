@@ -1,0 +1,44 @@
+name: ENI Diag6 StremX
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: apktool
+        run: |
+          set -e
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+      - name: Baixar + descompilar
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          gh release download v1 --pattern "StremX.apk" --dir ./in
+          java -jar /usr/local/bin/apktool.jar d ./in/StremX.apk -o ./decoded -f 2>&1 | tail -1
+      - name: Dump largo + storage engine + dsaasd global
+        run: |
+          B=./decoded/assets/index.android.bundle
+          python3 - << 'PY'
+          b=open("./decoded/assets/index.android.bundle","rb").read().decode("utf-8","ignore")
+          i=b.find("Cole a URL")
+          print("########## 2500 chars ANTES de Cole a URL ##########")
+          print(b[max(0,i-2500):i+200])
+          print("\n########## 1500 chars DEPOIS de Cole a URL ##########")
+          print(b[i:i+1500])
+          import re
+          print("\n########## storage engines presentes ##########")
+          for kw in ["MMKV","SharedPreferences","AsyncStorage","@react-native-async-storage","react-native-mmkv","setString","getString","RNCAsyncStorage"]:
+              print(kw, "->", b.count(kw))
+          print("\n########## dsaasd em TODO o bundle? ##########")
+          print("dsaasd count:", b.count("dsaasd"))
+          PY
+          echo "########## grep -r dsaasd em todo decoded ##########"
+          grep -rla "dsaasd" ./decoded 2>/dev/null | head
+          echo "########## libs nativas (mmkv?) ##########"
+          find ./decoded/lib -iname "*mmkv*" 2>/dev/null; find ./decoded -iname "*mmkv*" 2>/dev/null | head
