@@ -1,0 +1,43 @@
+name: ENI Diag9 StremX
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: apktool
+        run: |
+          set -e
+          sudo wget -q https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.9.3.jar -O /usr/local/bin/apktool.jar
+          printf '#!/bin/bash\njava -jar /usr/local/bin/apktool.jar "$@"\n' | sudo tee /usr/local/bin/apktool >/dev/null
+          sudo chmod +x /usr/local/bin/apktool /usr/local/bin/apktool.jar
+      - name: Baixar + descompilar
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          gh release download v1 --pattern "StremX.apk" --dir ./in
+          java -jar /usr/local/bin/apktool.jar d ./in/StremX.apk -o ./decoded -f 2>&1 | tail -1
+      - name: Bridge AsyncStorage + inicio do bundle
+        run: |
+          python3 - << 'PY'
+          import re
+          b=open("./decoded/assets/index.android.bundle","rb").read().decode("utf-8","ignore")
+          print("########## INICIO do bundle (primeiros 600 chars) ##########")
+          print(repr(b[:600]))
+          # procurar definicoes de getItem como metodo
+          print("\n########## padroes getItem:/getItem= /getItem( (ctx 100) ##########")
+          for pat in [r"getItem:",r"getItem=",r"getItem\(",r"multiGet:",r"setItem:",r"setItem\("]:
+              ms=list(re.finditer(pat,b))
+              print(f"-- {pat}: {len(ms)} ocorrencias --")
+              for m in ms[:3]:
+                  print(repr(b[max(0,m.start()-90):m.end()+90]))
+          # NativeModules access pattern
+          print("\n########## NativeModules[...] / .RNC ##########")
+          for pat in [r"NativeModules\[[^\]]{0,30}\]",r"\.RNCAsyncStorage",r"requireNativeComponent"]:
+              ms=list(re.finditer(pat,b))[:4]
+              for m in ms: print(pat,"->",repr(b[max(0,m.start()-30):m.end()+30]))
+          PY
